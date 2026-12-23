@@ -2,6 +2,12 @@
 
 A helper that converts Java 8 OSGi applications to modern Java versions such as 21.
 
+## Build
+
+- `./mvnw verify` builds and tests all Java modules with JDK 21. Tests with the name `*IT` start the packaged engine jar.
+- `agent-sdk-test/` is a separate npm program. See its README.
+- The Maven Wrapper in the root folder and the templates in `pde2tycho/src/main/resources/templates/wrapper` must be the same. A test compares them.
+
 ## Workflow
 
 This repo is a trial of mattpocock-skills. Superpowers is off here.

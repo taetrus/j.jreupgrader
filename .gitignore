@@ -1,0 +1,31 @@
+# Operating system files
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# Build output
+target/
+node_modules/
+
+# Result of pde2tycho: it contains local paths and project names
+*migration.json
+*migration.json.bak
+
+# Eclipse files of the Maven modules. Other folders can need their own, so the rules name each module.
+/.project
+/.settings/
+/engine/.classpath
+/engine/.project
+/engine/.settings/
+/pde2tycho/.classpath
+/pde2tycho/.project
+/pde2tycho/.settings/
+
+# Local tool state
+.claude/worktrees/
+.claude/settings.local.json
+.remember/
+.idea/
+*.iml
+.vscode/

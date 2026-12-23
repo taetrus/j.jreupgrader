@@ -1,0 +1,8 @@
+# Store every text file with LF line endings in the repository.
+* text=auto
+
+# Shell scripts need LF and Windows scripts need CRLF, on each operating system.
+*.sh text eol=lf
+mvnw text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

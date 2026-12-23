@@ -264,7 +264,7 @@ Equinox, with small test bundles on Java 21:
 
 - The Agent SDK with DeepSeek. Anthropic does not officially support Claude Code with models that are not Claude.
 - Everything on Windows.
-- Builds through a repository mirror, without public internet access. Only the npm packages of the Agent SDK test were installed through a local mirror, which had public internet access.
+- Builds through a repository mirror, without public internet access. The Maven build and the npm packages of the Agent SDK test were tested only with local mirrors that had public internet access.
 - The Equinox version of the first real application is unknown.
 
 ### Assumptions made in this spec
