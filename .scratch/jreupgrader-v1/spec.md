@@ -258,11 +258,13 @@ Equinox, with small test bundles on Java 21:
 - **JavaScript engine:** Java 8 has one and Java 21 has none.
 - **Workspace and Maven can disagree:** in `p.osgi.ds`, Maven builds 17 bundles and the Eclipse workspace has 7 of them. The application has 5 product files.
 
+- **Agent SDK:** version 0.3.357 works with Claude and with the local model `openai/gpt-oss-20b`. Each model corrected one small leftover in 5 of 5 sessions. The numbers are in ticket 08.
+
 ### Not tested
 
-- The Agent SDK with DeepSeek or another model that is not Claude. Anthropic does not officially support Claude Code with such models.
+- The Agent SDK with DeepSeek. Anthropic does not officially support Claude Code with models that are not Claude.
 - Everything on Windows.
-- Builds through a repository mirror, without public internet access.
+- Builds through a repository mirror, without public internet access. Only the npm packages of the Agent SDK test were installed through a local mirror, which had public internet access.
 - The Equinox version of the first real application is unknown.
 
 ### Assumptions made in this spec
