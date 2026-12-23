@@ -1,0 +1,30 @@
+# j.jreupgrader
+
+A helper that converts Java 8 OSGi applications to modern Java versions such as 21.
+
+## Workflow
+
+This repo is a trial of mattpocock-skills. Superpowers is off here.
+
+- For a new feature, use `/grill-with-docs` in place of plan mode.
+- I forget which skills exist. You cannot start the ones below, so at the right moment give me the exact command to type, in one line:
+  - new idea or feature: `/grill-with-docs`
+  - design settled: `/implement` if it fits in one session, otherwise `/to-spec` and then `/to-tickets`
+  - feature finished, or the session went badly: `/retro`
+  - work moves to another machine, repo or agent: `/handoff`
+  - not sure: `/ask-matt`
+- When a skill tells you to call the Skill tool with "code-review", call `mattpocock-skills:code-review`. The bare name is Claude Code's own review skill.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles, each label equal to its role name. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
