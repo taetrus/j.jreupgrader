@@ -6,9 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileSystem;
@@ -16,91 +14,20 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.scan.TestJars;
 import com.kk.pde2tycho.scan.TestWorkspace;
 
 /** The readiness check on small workspaces, through the command that a developer uses. */
-class CheckTest {
-
-	@TempDir
-	Path tmp;
-
-	TestWorkspace ws;
-	Path reports;
-	final ByteArrayOutputStream out = new ByteArrayOutputStream();
-	final ByteArrayOutputStream err = new ByteArrayOutputStream();
-
-	@BeforeEach
-	void setUp() throws IOException {
-		ws = new TestWorkspace(tmp);
-		reports = tmp.resolve("reports");
-	}
-
-	int run(String... args) {
-		return Main.run(args, new PrintStream(out, true), new PrintStream(err, true));
-	}
-
-	/** Runs the check and expects it to complete, whatever it finds. */
-	void check(String... options) {
-		List<String> args = new ArrayList<>(List.of("check", ws.root.toString(), "-o", reports.toString()));
-		args.addAll(List.of(options));
-		assertEquals(0, run(args.toArray(String[]::new)), err.toString());
-		assertEquals("", err.toString());
-	}
-
-	/** The form for people, with the padding of its tables removed. */
-	String text() throws IOException {
-		return Files.readString(reports.resolve("readiness-report.md")).replaceAll(" +", " ");
-	}
-
-	Map<String, Object> json() throws IOException {
-		return Json.parseObject(Files.readString(reports.resolve("readiness-report.json")));
-	}
-
-	void assertHas(String text, String part) {
-		assertTrue(text.contains(part), () -> "no \"" + part + "\" in:\n" + text);
-	}
-
-	static String launch(String type, String attributes) {
-		return "<launchConfiguration type=\"" + type + "\">" + attributes + "</launchConfiguration>";
-	}
-
-	/** The texts of the findings with this id. All of them must have this severity. */
-	List<String> findings(String id, String severity) throws IOException {
-		List<Object> found = Json.asList(json().get("findings")).stream()
-				.filter(f -> id.equals(Json.getString(f, "id"))).toList();
-		found.forEach(f -> assertEquals(severity, Json.getString(f, "severity")));
-		return found.stream().map(f -> Json.getString(f, "text")).toList();
-	}
-
-	/** Makes a target platform from a folder with one Equinox for each version. Returns the folder. */
-	Path equinox(String... versions) throws IOException {
-		Path lib = targetPlatform("<location path=\"${project_loc:/com.x.target}/lib\" type=\"Directory\"/>").resolve("lib");
-		for (String version : versions) {
-			TestJars.bundle(lib.resolve("org.eclipse.osgi_" + version + ".jar"), "org.eclipse.osgi", version);
-		}
-		return Files.createDirectories(lib);
-	}
-
-	Path targetPlatform(String locations) throws IOException {
-		Path project = ws.project("com.x.target", "com.x.target");
-		TestWorkspace.write(project.resolve("t.target"),
-				"<target name=\"t\"><locations>" + locations + "</locations></target>");
-		ws.prefs("resource:/com.x.target/t.target");
-		return project;
-	}
+class CheckTest extends CheckFixture {
 
 	/** Expects one finding of this kind that names the file, and that the check still reported the bundle com.x.good. */
 	void assertUnread(String id, Path file) throws IOException {
@@ -191,8 +118,10 @@ class CheckTest {
 		TestWorkspace.write(app.resolve("pom.xml"), "<project/>");
 		TestWorkspace.write(app.resolve("target/products/x.product"), "<product/>");
 		TestWorkspace.write(app.resolve(".git/x.launch"), launch(OSGI, ""));
-		TestWorkspace.write(app.resolve(".classpath"), "<classpath><classpathentry kind=\"output\" path=\"bin\"/></classpath>");
+		TestWorkspace.write(app.resolve(".classpath"), "<classpath><classpathentry kind=\"output\" path=\"bin\"/>"
+				+ "<classpathentry kind=\"src\" output=\"bin2\" path=\"src2\"/></classpath>");
 		TestWorkspace.write(app.resolve("bin/z.product"), "<product/>");
+		TestWorkspace.write(app.resolve("bin2/z2.product"), "<product/>");
 		// Without a pom.xml next to it, a folder with the name target is not build output.
 		TestWorkspace.write(bundle("com.x.deploy", "").resolve("target/y.product"), "<product/>");
 		check();
@@ -221,7 +150,8 @@ class CheckTest {
 		assertHas(text(), "- Equinox: 3.13.0.v20180409-1500\n");
 		assertHas(text(), "### Needs a change (0)\n\nNone.\n");
 		assertHas(text(), "## Bundles (0)\n\nNone.\n");
-		assertEquals(List.of(), json().get("findings"));
+		assertEquals(List.of("no-classes"),
+				Json.asList(json().get("findings")).stream().map(f -> Json.getString(f, "id")).toList());
 	}
 
 	@Test
@@ -601,11 +531,11 @@ class CheckTest {
 		equinox("3.13.0");
 		check();
 
-		String section = text().split("## Not checked yet\n")[1].split("\n## Findings\n")[0];
+		String section = text().split("## Not checked yet\n")[1].split("\n## What the check cannot find\n")[0];
 		List<Object> notChecked = Json.asList(json().get("notCheckedYet"));
 		assertEquals(notChecked.size(), section.lines().filter(line -> line.startsWith("- ")).count());
 		notChecked.forEach(item -> assertHas(section, "\n- " + item + "\n"));
-		for (String topic : List.of("APIs that Java 21 lacks", "JVM options that Java 21 refuses", "Start scripts",
+		for (String topic : List.of("JVM options that Java 21 refuses", "Start scripts",
 				"default charset", "Maven modules")) {
 			assertHas(section, topic);
 		}
@@ -625,12 +555,12 @@ class CheckTest {
 		Map<String, String> titles = Map.of("blocks", "Blocks the upgrade", "needs-change", "Needs a change",
 				"information", "For information");
 		List<Object> findings = Json.asList(json().get("findings"));
-		assertEquals(5, findings.size());
+		assertEquals(6, findings.size());
 		for (Object finding : findings) {
 			String section = text().split("### " + titles.get(Json.getString(finding, "severity")))[1].split("\n#")[0];
 			assertHas(section, "\n- " + Json.getString(finding, "text") + "\n");
 		}
-		assertEquals(5, text().lines().dropWhile(line -> !line.equals("## Findings"))
+		assertEquals(6, text().lines().dropWhile(line -> !line.equals("## Findings"))
 				.takeWhile(line -> !line.startsWith("## Bundles")).filter(line -> line.startsWith("- ")).count());
 	}
 

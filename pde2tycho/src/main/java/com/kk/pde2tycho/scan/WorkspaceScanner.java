@@ -442,7 +442,7 @@ public final class WorkspaceScanner {
 		if (!Files.isDirectory(root)) {
 			return;
 		}
-		Path output = outputFolder(root);
+		List<Path> output = outputFolders(root);
 		// A project can have a symbolic link to a folder with launch files.
 		Files.walkFileTree(root, Set.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
 			@Override
@@ -451,7 +451,7 @@ public final class WorkspaceScanner {
 					return FileVisitResult.CONTINUE;
 				}
 				String name = dir.getFileName().toString();
-				boolean skip = dir.equals(output) || name.equals(".git") || name.equals(".metadata")
+				boolean skip = output.contains(dir) || name.equals(".git") || name.equals(".metadata")
 						|| name.equals("target") && Files.isRegularFile(dir.resolveSibling("pom.xml"));
 				return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
 			}
@@ -477,19 +477,12 @@ public final class WorkspaceScanner {
 		});
 	}
 
-	/** The folder where Eclipse puts the compiled classes and copies of the other source files, or null. */
-	private static Path outputFolder(Path project) {
-		Path file = project.resolve(".classpath");
-		if (!Files.isRegularFile(file)) {
-			return null;
-		}
+	private static List<Path> outputFolders(Path project) {
 		try {
-			return Xml.children(Xml.parse(file).getDocumentElement(), "classpathentry").stream()
-					.filter(e -> e.getAttribute("kind").equals("output")).findFirst()
-					.map(e -> project.resolve(e.getAttribute("path"))).orElse(null);
+			return ProjectReader.outputFolders(project);
 		} catch (IOException | RuntimeException e) {
 			// Then the copies are listed too.
-			return null;
+			return List.of();
 		}
 	}
 

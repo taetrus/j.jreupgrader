@@ -57,18 +57,29 @@ The report has these parts:
 
 - The version of Equinox in the target platform or in the workspace.
 - What this version does not check yet.
+- What the check cannot find. Only a test of the application on Java 21 can find these problems.
 - The findings.
 - The bundles in the workspace, with their versions and the execution environments that they declare.
 - The ways to start the application: launch configurations, launch groups and product files.
 - The projects that are not bundles.
 
-A report without a blocker does not show that the application is ready for Java 21. At this time, only an Equinox version that is too old can block the upgrade. The section "Not checked yet" of the report lists what is missing. In the JSON file, this list is `notCheckedYet`.
+A report without a blocker does not show that the application is ready for Java 21. The sections "Not checked yet" and "What the check cannot find" of the report list what is missing. In the JSON file, these lists are `notCheckedYet` and `cannotFind`.
 
 A completed check has the exit code 0, also if it finds a problem that blocks the upgrade. To find such a problem in a program, read `severity` in the JSON file.
 
 | Severity | `id` in the JSON file | Meaning |
 |---|---|---|
 | `blocks` | `equinox-too-old` | Equinox is lower than 3.13.0, the lowest version that worked in our tests with bundles for Java 21. |
+| `blocks` | `api-gone` | A bundle uses classes, methods or fields that Java 21 does not have. The check found no other bundle that provides them. |
+| `blocks` | `import-gone` | A bundle imports a package that Java 21 does not have. The check found no other bundle that exports it. Equinox does not start such a bundle. |
+| `needs-change` | `api-not-imported` | Another bundle provides the missing classes, but the bundle that uses them does not import the package and does not require the other bundle. Equinox then does not find them. |
+| `needs-change` | `api-refused` | A bundle calls a method that Java 21 has, but that always fails. Examples are `stop`, `suspend` and `resume` of `java.lang.Thread`. |
+| `needs-change` | `javascript-engine` | A bundle requests the JavaScript engine. Java 21 does not have one, so the result of the request is `null`. |
+| `needs-change` | `jdk-internal-blocked` | A bundle uses internal JDK classes that Java 21 has but blocks. The finding gives the `--add-exports` options that permit the access. |
+| `needs-change` | `security-manager-set` | A bundle sets a security manager. Java 21 refuses this without the option `-Djava.security.manager=allow`. |
+| `needs-change` | `equinox-too-old-for-security-manager` | A bundle sets a security manager, but Equinox is older than 3.16.300. Such an Equinox does not start with the option `-Djava.security.manager=allow`. Update Equinox before you add the option. |
+| `needs-change` | `not-compiled` | A bundle in the workspace has Java source files but no compiled classes. |
+| `needs-change` | `unreadable-classes` | The check could not read a class or a jar in a bundle. |
 | `needs-change` | `equinox-not-found` | The check found no Equinox, so it cannot say if Equinox is new enough. |
 | `needs-change` | `equinox-several-versions` | There is more than one version of Equinox. |
 | `needs-change` | `equinox-version-unreadable` | The version of Equinox is not a valid version. |
@@ -76,9 +87,28 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `unreadable-project` | The check could not read a project or a part of it, for example a linked folder of Eclipse. |
 | `needs-change` | `unreadable-target-platform` | There is no active target platform file, or the check could not read a part of the target platform. |
 | `needs-change` | `unreadable-start-file` | The check could not read a launch configuration or a product file. |
+| `information` | `api-provided` | A bundle uses classes that Java 21 does not have, but another bundle provides them. |
+| `information` | `api-gone-handled` | A class uses an API that Java 21 does not have, and also catches the error for a missing API. Logback 1.2 does this. |
+| `information` | `script-engine-unknown` | A bundle uses script engines, but the check found no name of the JavaScript engine in the same class. |
+| `information` | `security-manager-used` | Bundles use `SecurityManager` in a way that still works on Java 21. This is also for Equinox itself, which sets a security manager only if the application asks for it. |
+| `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
 | `information` | `target-locations-not-read` | The target platform has Maven or p2 locations. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. |
 | `information` | `maven-build` | Bundles have a `pom.xml`, so this can be a Tycho application. |
+
+### Search for missing APIs
+
+The check searches the compiled classes of the bundles in the workspace and in the target platform. It also searches the jars inside the bundles. It reads the classes as data and does not load them.
+
+- For a project, the check reads what an export puts into the bundle. This is the compiler output of the source folders in `build.properties`, and the jars in `bin.includes` and `Bundle-ClassPath`. If there is no output of Eclipse, the check reads `target/classes`. Build the application before you run the check.
+- The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
+- For a multi-release jar, the check reads the classes that Java 21 uses.
+- For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. The text form shows at most 5 classes for each package. The JSON file has all of them in `uses`.
+- A target platform can have Maven or p2 locations, which the check does not read. A bundle from there can provide an API that the report shows as missing.
+
+The list of missing APIs is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-apis.txt`. The tool `engine/tools/ApiList.java` makes it from Java 8 and Java 21 runtimes for macOS, Windows and Linux. The comment in the tool shows how to run it.
+
+### Limits
 
 If the check cannot read something, it continues and adds a finding. The report is then not complete. If a file is damaged, correct it and run the check again.
 
@@ -89,7 +119,7 @@ This version has these limits:
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It adds a finding for both.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
 - It does not list start scripts.
-- It does not search for APIs that Java 21 lacks, for JVM options that Java 21 refuses, or for code that can behave differently.
+- It does not search for JVM options that Java 21 refuses, or for code that can behave differently.
 
 ## Build through a repository mirror
 
@@ -125,6 +155,8 @@ For the npm packages of the Agent SDK test, see its [README](agent-sdk-test/READ
 
 - Tested on macOS with JDK 21.0.13.1.
 - The readiness check: tested on clones of one PDE application and one Tycho application. It was not tested while Eclipse was open. A test locks the file `.metadata/.lock` in place of Eclipse.
+- The search for missing APIs: tested on the compiled classes of both applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
+- The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - A checkout with Windows line endings: tested on macOS.
 - Windows: not tested.

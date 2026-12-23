@@ -5,9 +5,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.jar.JarFile;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 
 /**
@@ -15,7 +19,9 @@ import java.util.zip.ZipEntry;
  * Equinox (ManifestElement.parseBundleManifest). java.util.jar.Manifest refuses files that Eclipse accepts,
  * for example with a long line, and silently drops the last header if the file does not end with a newline.
  */
-final class Manifests {
+public final class Manifests {
+
+	private static final Pattern QUOTED = Pattern.compile("\"([^\"]*)\"");
 
 	private Manifests() {
 	}
@@ -41,7 +47,7 @@ final class Manifests {
 	}
 
 	/** A bundle given as a jar or as a directory (how PDE runs workspace projects). */
-	static Map<String, String> ofBundle(Path bundle) throws IOException {
+	public static Map<String, String> ofBundle(Path bundle) throws IOException {
 		if (Files.isDirectory(bundle)) {
 			Path manifest = bundle.resolve(JarFile.MANIFEST_NAME);
 			return Files.isRegularFile(manifest) ? ofFile(manifest) : Map.of();
@@ -50,7 +56,7 @@ final class Manifests {
 	}
 
 	/** The headers up to the first blank line. Their names ignore case. */
-	private static Map<String, String> parse(byte[] bytes) throws IOException {
+	public static Map<String, String> parse(byte[] bytes) throws IOException {
 		Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 		// A line can continue in the middle of a UTF-8 character, so join the lines before decoding them.
 		String joined = new String(bytes, StandardCharsets.ISO_8859_1).replaceAll("(\r\n|\r|\n) ", "");
@@ -68,6 +74,38 @@ final class Manifests {
 			headers.put(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
 		}
 		return headers;
+	}
+
+	/** One clause of a header: a;b;version="1.0";resolution:=optional. The name of a directive ends with a colon. */
+	public record Clause(List<String> names, Map<String, String> attributes) {
+	}
+
+	public static List<Clause> clauses(String header) {
+		List<Clause> clauses = new ArrayList<>();
+		if (header == null) {
+			return clauses;
+		}
+		// A quoted value can contain the separators.
+		String plain = QUOTED.matcher(header)
+				.replaceAll(m -> Matcher.quoteReplacement(m.group(1).replace(',', ' ').replace(';', ' ')));
+		for (String text : plain.split(",")) {
+			Clause clause = new Clause(new ArrayList<>(), new TreeMap<>());
+			for (String part : text.split(";")) {
+				int equals = part.indexOf('=');
+				if (equals >= 0) {
+					clause.attributes().put(part.substring(0, equals).replace(" ", ""), part.substring(equals + 1).trim());
+				} else if (!part.isBlank()) {
+					clause.names().add(part.trim());
+				}
+			}
+			clauses.add(clause);
+		}
+		return clauses;
+	}
+
+	/** All names in a header, without attributes and directives: "a;b;version="[1,2)",c" → a, b, c. */
+	public static List<String> names(String header) {
+		return clauses(header).stream().flatMap(clause -> clause.names().stream()).toList();
 	}
 
 	/** First clause of a header without directives: "a.b;singleton:=true" → "a.b". */

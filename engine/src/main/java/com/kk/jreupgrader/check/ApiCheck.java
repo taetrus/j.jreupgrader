@@ -1,0 +1,344 @@
+package com.kk.jreupgrader.check;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import com.kk.pde2tycho.scan.Manifests;
+import com.kk.pde2tycho.scan.TargetBundle;
+
+/** Searches the compiled classes of all bundles for APIs that Java 21 lacks or blocks. It does not load the classes. */
+final class ApiCheck {
+
+	/** The names for the engine in Java 8. */
+	private static final Set<String> JAVASCRIPT = Set.of("nashorn", "Nashorn", "js", "JS", "JavaScript", "javascript",
+			"ECMAScript", "ecmascript", "application/javascript", "application/ecmascript", "text/javascript",
+			"text/ecmascript");
+
+	/** A class that catches one of these is prepared for an API that is missing. */
+	private static final Set<String> MISSING_API_ERRORS = Set.of("java/lang/NoClassDefFoundError",
+			"java/lang/NoSuchMethodError", "java/lang/NoSuchFieldError");
+
+	/** The classes that use each API, by the name of the API. */
+	private static final class Uses extends TreeMap<String, Set<String>> {
+
+		void add(String api, String user) {
+			computeIfAbsent(api, a -> new TreeSet<>()).add(user);
+		}
+
+		Set<String> packages() {
+			return keySet().stream().map(ApiCheck::packageOf).collect(Collectors.toCollection(TreeSet::new));
+		}
+
+		/** One entry for each package, so that a bundle with many uses stays readable. */
+		List<Use> byPackage() {
+			Map<String, List<String>> names = new TreeMap<>();
+			Map<String, Set<String>> users = new HashMap<>();
+			forEach((api, classes) -> {
+				names.computeIfAbsent(packageOf(api), p -> new ArrayList<>()).add(api.substring(api.lastIndexOf('/') + 1));
+				users.computeIfAbsent(packageOf(api), p -> new TreeSet<>()).addAll(classes);
+			});
+			return names.entrySet().stream().map(e -> new Use(e.getKey() + "."
+					+ (e.getValue().size() == 1 ? e.getValue().get(0) : "{" + String.join(", ", e.getValue()) + "}"),
+					List.copyOf(users.get(e.getKey())))).toList();
+		}
+	}
+
+	/** What the search found in one bundle. */
+	private static final class Searched {
+
+		final String name;
+		final String title;
+		final Path file;
+		final Map<String, String> headers;
+		/** The name of the host for a fragment, and of the bundle itself for other bundles. */
+		final String host;
+		final Set<String> exports;
+		/** Classes of Java 8 that Java 21 lacks or blocks, but this bundle has. */
+		final Set<String> replacements = new HashSet<>();
+		final Map<FindingType, Uses> uses = new EnumMap<>(FindingType.class);
+
+		Searched(String name, String title, Path file) {
+			this.name = name;
+			this.title = title;
+			this.file = file;
+			Map<String, String> read = Map.of();
+			try {
+				read = Manifests.ofBundle(file);
+			} catch (IOException e) {
+				// The scanner read this manifest a moment ago, so this occurs only if it changed after that.
+			}
+			headers = read;
+			host = names("Fragment-Host").findFirst().orElse(name);
+			exports = names("Export-Package").collect(Collectors.toSet());
+		}
+
+		Stream<String> names(String header) {
+			return Manifests.names(headers.get(header)).stream();
+		}
+
+		/** The bundles that a bundle with a dependency on this one also sees. */
+		Stream<String> reexports() {
+			return Manifests.clauses(headers.get("Require-Bundle")).stream()
+					.filter(c -> "reexport".equals(c.attributes().get("visibility:"))).flatMap(c -> c.names().stream());
+		}
+
+		/** The packages that must exist. If one of them is missing, Equinox does not start the bundle. */
+		Stream<String> mandatoryImports() {
+			return Manifests.clauses(headers.get("Import-Package")).stream()
+					.filter(c -> !"optional".equals(c.attributes().get("resolution:"))).flatMap(c -> c.names().stream());
+		}
+
+		boolean imports(String packageName) {
+			return names("Import-Package").anyMatch(packageName::equals)
+					|| names("DynamicImport-Package").anyMatch(pattern -> pattern.endsWith("*")
+							? packageName.startsWith(pattern.substring(0, pattern.length() - 1))
+							: packageName.equals(pattern));
+		}
+
+		void add(FindingType type, String api, String user) {
+			uses.computeIfAbsent(type, t -> new Uses()).add(api, user);
+		}
+
+		/** A fragment and its host have the same classes and imports. */
+		boolean sharesClassesWith(Searched other) {
+			return other == this || !other.name.equals(name) && other.host.equals(host);
+		}
+	}
+
+	private final List<Finding> findings;
+	private final List<Searched> bundles = new ArrayList<>();
+	private final Set<String> withoutClasses = new TreeSet<>();
+
+	private ApiCheck(List<Finding> findings) {
+		this.findings = findings;
+	}
+
+	static void run(List<Bundle> workspace, List<TargetBundle> target, List<String> equinoxVersions,
+			List<Finding> findings) {
+		ApiCheck check = new ApiCheck(findings);
+		for (Bundle bundle : workspace) {
+			Path project = Path.of(bundle.path());
+			Searched searched = new Searched(bundle.name(), "Bundle `" + bundle.name() + "` " + bundle.version(), project);
+			check.search(searched, BundleClasses.ofProject(project, searched.headers));
+		}
+		for (TargetBundle bundle : target) {
+			Searched searched = new Searched(bundle.bsn(),
+					"Bundle `" + bundle.bsn() + "` " + bundle.version() + " from the target platform", bundle.file());
+			check.search(searched, BundleClasses.ofTargetBundle(bundle.file(), searched.headers));
+		}
+		check.report();
+		EquinoxCheck.securityManager(equinoxVersions, check.bundles.stream()
+				.filter(b -> b.uses.containsKey(FindingType.SECURITY_MANAGER_SET)).map(b -> b.name).toList(), findings);
+	}
+
+	/** Collects the uses of one bundle. What they mean can depend on the other bundles. */
+	private void search(Searched bundle, BundleClasses read) {
+		bundles.add(bundle);
+		read.unreadable.forEach(what -> findings.add(
+				new Finding(FindingType.UNREADABLE_CLASSES, bundle.title + ": cannot read " + what + "." + file(bundle))));
+		if (!read.notCompiled.isEmpty()) {
+			findings.add(new Finding(FindingType.NOT_COMPILED, bundle.title
+					+ (read.notCompiled.contains("") ? " has Java source files but no compiled classes"
+							: " has no compiled classes for the Java source files in " + code(read.notCompiled))
+					+ ", so the check cannot search them. Build it in Eclipse, and run the check again." + file(bundle)));
+		} else if (read.places.isEmpty() && read.unreadable.isEmpty()) {
+			withoutClasses.add(bundle.name);
+		}
+		Map<String, ClassFile> all = new HashMap<>();
+		read.places.forEach((place, classes) -> {
+			all.putAll(classes);
+			if (read.isOnClassPath(place)) {
+				classes.keySet().stream().filter(c -> JavaApis.isGone(c) || JavaApis.blockingModule(c) != null)
+						.forEach(bundle.replacements::add);
+			}
+		});
+		read.places.forEach((place, classes) -> classes.values()
+				.forEach(type -> search(bundle, type, place, classes.keySet(), all)));
+	}
+
+	/** {@code together} has the classes in the same place, and {@code all} the classes of the whole bundle. */
+	private static void search(Searched bundle, ClassFile type, String place, Set<String> together,
+			Map<String, ClassFile> all) {
+		String user = type.name().replace('/', '.') + (place.isEmpty() ? "" : " (" + place + ")");
+		FindingType gone = Collections.disjoint(type.caught(), MISSING_API_ERRORS) ? FindingType.API_GONE
+				: FindingType.API_GONE_HANDLED;
+		for (String api : type.classes()) {
+			if (together.contains(api)) {
+				continue;
+			}
+			if (JavaApis.isGone(api)) {
+				bundle.add(gone, api, user);
+			} else if (JavaApis.blockingModule(api) != null) {
+				bundle.add(FindingType.JDK_INTERNAL_BLOCKED, api, user);
+			}
+		}
+		for (String used : type.members()) {
+			String member = JavaApis.goneOrRefusedMember(used, all);
+			if (member != null) {
+				bundle.add(JavaApis.isRefused(member) ? FindingType.API_REFUSED : gone, member.split("[(:]")[0], user);
+			}
+		}
+		securityManager(bundle, user, type);
+		if (type.classes().contains("javax/script/ScriptEngineManager")) {
+			bundle.add(Collections.disjoint(type.strings(), JAVASCRIPT) ? FindingType.SCRIPT_ENGINE_UNKNOWN
+					: FindingType.JAVASCRIPT_ENGINE, "javax/script/ScriptEngineManager", user);
+		}
+	}
+
+	private static void securityManager(Searched bundle, String user, ClassFile type) {
+		// Equinox sets a security manager only if the application asks for it with org.osgi.framework.security.
+		if (type.members().contains("java/lang/System.setSecurityManager(Ljava/lang/SecurityManager;)V")
+				&& !bundle.name.equals("org.eclipse.osgi")) {
+			bundle.add(FindingType.SECURITY_MANAGER_SET, "java/lang/System.setSecurityManager", user);
+		} else if (type.classes().contains("java/lang/SecurityManager")) {
+			bundle.add(FindingType.SECURITY_MANAGER_USED, "java/lang/SecurityManager", user);
+		}
+	}
+
+	private void report() {
+		List<Use> securityManager = new ArrayList<>();
+		for (Searched bundle : bundles) {
+			missingApis(bundle);
+			report(bundle, FindingType.API_REFUSED, " calls methods that always fail on Java 21.");
+			report(bundle, FindingType.JAVASCRIPT_ENGINE, " requests the JavaScript engine, which Java 21 does not have.");
+			report(bundle, FindingType.SECURITY_MANAGER_SET, " sets a security manager. Java 21 refuses this, unless the"
+					+ " application starts with the option `-Djava.security.manager=allow`. With Equinox, this"
+					+ " option needs version 3.16.300 or later.");
+			report(bundle, FindingType.SCRIPT_ENGINE_UNKNOWN, " uses script engines, but the check found no name of the"
+					+ " JavaScript engine in these classes. Java 21 does not have a JavaScript engine.");
+			if (bundle.uses.containsKey(FindingType.SECURITY_MANAGER_USED)) {
+				securityManager.add(new Use(bundle.name, List.copyOf(
+						bundle.uses.get(FindingType.SECURITY_MANAGER_USED).get("java/lang/SecurityManager"))));
+			}
+		}
+		if (!securityManager.isEmpty()) {
+			findings.add(new Finding(FindingType.SECURITY_MANAGER_USED, count(securityManager.size(), "uses", "use")
+					+ " `SecurityManager` in a way that needs no change.", securityManager));
+		}
+		if (!withoutClasses.isEmpty()) {
+			findings.add(new Finding(FindingType.NO_CLASSES, count(withoutClasses.size(), "has", "have")
+					+ " no compiled classes, so the check cannot search there: " + code(withoutClasses) + "."));
+		}
+	}
+
+	private void report(Searched bundle, FindingType type, String problem) {
+		add(bundle, type, problem, bundle.uses.get(type));
+	}
+
+	/** {@code uses} is null if there is no such problem. */
+	private void add(Searched bundle, FindingType type, String problem, Uses uses) {
+		if (uses != null) {
+			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage()));
+		}
+	}
+
+	/** Another bundle can provide an API. Equinox finds it there only if this bundle has a dependency on it. */
+	private void missingApis(Searched bundle) {
+		List<Searched> together = bundles.stream().filter(bundle::sharesClassesWith).toList();
+		Map<FindingType, Uses> missing = new EnumMap<>(FindingType.class);
+		Map<Searched, Uses> provided = new LinkedHashMap<>();
+		Map<Searched, Uses> notImported = new LinkedHashMap<>();
+		for (FindingType type : List.of(FindingType.API_GONE, FindingType.API_GONE_HANDLED,
+				FindingType.JDK_INTERNAL_BLOCKED)) {
+			bundle.uses.getOrDefault(type, new Uses()).forEach((api, users) -> {
+				if (together.stream().anyMatch(b -> b.replacements.contains(api))) {
+					return;
+				}
+				List<Searched> providers = bundles.stream()
+						.filter(b -> b.replacements.contains(api) && b.exports.contains(packageOf(api))).toList();
+				Searched seen = providers.stream()
+						.filter(p -> together.stream().anyMatch(b -> sees(b, packageOf(api), p))).findFirst().orElse(null);
+				boolean blocked = type == FindingType.JDK_INTERNAL_BLOCKED;
+				Uses out;
+				if (seen != null) {
+					if (blocked) {
+						return;
+					}
+					out = provided.computeIfAbsent(seen, p -> new Uses());
+				} else if (blocked || providers.isEmpty()) {
+					out = missing.computeIfAbsent(type, t -> new Uses());
+				} else {
+					out = notImported.computeIfAbsent(providers.get(0), p -> new Uses());
+				}
+				users.forEach(user -> out.add(api, user));
+			});
+		}
+		String problem = " uses APIs that Java 21 does not have. ";
+		add(bundle, FindingType.API_GONE, problem + "No bundle that the check can read provides them.",
+				missing.get(FindingType.API_GONE));
+		missingImports(bundle, missing.getOrDefault(FindingType.API_GONE, new Uses()).packages());
+		notImported.forEach((provider, uses) -> add(bundle, FindingType.API_NOT_IMPORTED,
+				problem + "Bundle `" + provider.name + "` provides them, but `" + bundle.name
+						+ "` does not import the packages: " + code(uses.packages()) + ".",
+				uses));
+		provided.forEach((provider, uses) -> add(bundle, FindingType.API_PROVIDED,
+				problem + "Bundle `" + provider.name + "` provides them.", uses));
+		add(bundle, FindingType.API_GONE_HANDLED, problem + "The same classes catch the error for a missing API, so they"
+				+ " are probably prepared for this.", missing.get(FindingType.API_GONE_HANDLED));
+		Uses blocked = missing.get(FindingType.JDK_INTERNAL_BLOCKED);
+		if (blocked != null) {
+			add(bundle, FindingType.JDK_INTERNAL_BLOCKED, " uses JDK internals that Java 21 has but blocks. On Java 21 the"
+					+ " application must start with these options: " + addExports(blocked) + ".", blocked);
+		}
+	}
+
+	/** {@code reported} are the packages that another finding of this bundle already names as missing. */
+	private void missingImports(Searched bundle, Set<String> reported) {
+		Set<String> packages = bundle.mandatoryImports()
+				.filter(p -> JavaApis.isGonePackage(p) && !reported.contains(p)
+						&& bundles.stream().noneMatch(b -> b.exports.contains(p)))
+				.collect(Collectors.toCollection(TreeSet::new));
+		if (!packages.isEmpty()) {
+			findings.add(new Finding(FindingType.IMPORT_GONE, bundle.title + " imports packages that Java 21 does not have,"
+					+ " and no bundle that the check can read exports them: " + code(packages)
+					+ ". Equinox does not start the bundle." + file(bundle)));
+		}
+	}
+
+	private boolean sees(Searched bundle, String packageName, Searched provider) {
+		Set<String> visited = new HashSet<>();
+		return bundle.imports(packageName)
+				|| bundle.names("Require-Bundle").anyMatch(name -> leadsTo(name, provider, visited));
+	}
+
+	/** True if a bundle that requires the bundle {@code name} sees the packages of the provider. */
+	private boolean leadsTo(String name, Searched provider, Set<String> visited) {
+		return visited.add(name) && (provider.host.equals(name) || bundles.stream().filter(b -> b.name.equals(name))
+				.flatMap(Searched::reexports).anyMatch(next -> leadsTo(next, provider, visited)));
+	}
+
+	private static String addExports(Uses blocked) {
+		return code(blocked.keySet().stream().map(
+				api -> "--add-exports " + JavaApis.blockingModule(api) + "/" + packageOf(api) + "=ALL-UNNAMED").distinct()
+				.toList());
+	}
+
+	private static String packageOf(String api) {
+		return api.substring(0, api.lastIndexOf('/')).replace('/', '.');
+	}
+
+	private static String file(Searched bundle) {
+		return " File: " + bundle.file;
+	}
+
+	private static String count(int bundles, String one, String many) {
+		return bundles == 1 ? "1 bundle " + one : bundles + " bundles " + many;
+	}
+
+	private static String code(Iterable<String> texts) {
+		return "`" + String.join("`, `", texts) + "`";
+	}
+}

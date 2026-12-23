@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -106,17 +107,55 @@ public final class ProjectReader {
 				.map(m -> m.group(1) + "-" + m.group(2)).toList();
 	}
 
+	/** The build.properties file of PDE, or no properties if the project does not have the file. */
+	public static Properties buildProperties(Path project) throws IOException {
+		Path file = project.resolve("build.properties");
+		Properties properties = new Properties();
+		if (Files.isRegularFile(file)) {
+			try (Reader reader = Files.newBufferedReader(file, StandardCharsets.ISO_8859_1)) {
+				properties.load(reader);
+			}
+		}
+		return properties;
+	}
+
+	/** The folders where Eclipse puts the compiled classes and copies of the other source files. */
+	public static List<Path> outputFolders(Path project) throws IOException {
+		List<Path> folders = new ArrayList<>();
+		for (Element entry : classpath(project)) {
+			if (entry.getAttribute("kind").equals("output")) {
+				folders.add(project.resolve(entry.getAttribute("path")));
+			} else if (!entry.getAttribute("output").isEmpty()) {
+				folders.add(project.resolve(entry.getAttribute("output")));
+			}
+		}
+		return folders.stream().distinct().toList();
+	}
+
+	/** The source folders of a project, each with its output folder. */
+	public static Map<Path, Path> sourceFolders(Path project) throws IOException {
+		List<Element> entries = classpath(project);
+		String common = entries.stream().filter(e -> e.getAttribute("kind").equals("output")).findFirst()
+				.map(e -> e.getAttribute("path")).orElse("bin");
+		Map<Path, Path> folders = new LinkedHashMap<>();
+		for (Element entry : entries) {
+			// A path that starts with a slash is another project.
+			if (entry.getAttribute("kind").equals("src") && !entry.getAttribute("path").startsWith("/")) {
+				String own = entry.getAttribute("output");
+				folders.put(project.resolve(entry.getAttribute("path")), project.resolve(own.isEmpty() ? common : own));
+			}
+		}
+		return folders;
+	}
+
+	private static List<Element> classpath(Path project) throws IOException {
+		Path file = project.resolve(".classpath");
+		return Files.isRegularFile(file) ? Xml.children(Xml.parse(file).getDocumentElement(), "classpathentry") : List.of();
+	}
+
 	/** Tests under the production source root get compiled into the bundle by Tycho. */
 	private static void checkNestedTests(String name, Path dir, List<String> warnings) throws IOException {
-		Path buildProperties = dir.resolve("build.properties");
-		if (!Files.isRegularFile(buildProperties)) {
-			return;
-		}
-		Properties properties = new Properties();
-		try (Reader reader = Files.newBufferedReader(buildProperties, StandardCharsets.ISO_8859_1)) {
-			properties.load(reader);
-		}
-		String sources = properties.getProperty("source..");
+		String sources = buildProperties(dir).getProperty("source..");
 		if (sources == null) {
 			return;
 		}

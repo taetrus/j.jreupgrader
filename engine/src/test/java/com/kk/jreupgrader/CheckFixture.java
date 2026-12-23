@@ -1,0 +1,92 @@
+package com.kk.jreupgrader;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.kk.pde2tycho.json.Json;
+import com.kk.pde2tycho.scan.TestJars;
+import com.kk.pde2tycho.scan.TestWorkspace;
+
+/** A small workspace for the readiness check, and the command and reports that the tests look at. */
+abstract class CheckFixture {
+
+	@TempDir
+	Path tmp;
+
+	TestWorkspace ws;
+	Path reports;
+	final ByteArrayOutputStream out = new ByteArrayOutputStream();
+	final ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+	@BeforeEach
+	void setUp() throws IOException {
+		ws = new TestWorkspace(tmp);
+		reports = tmp.resolve("reports");
+	}
+
+	int run(String... args) {
+		return Main.run(args, new PrintStream(out, true), new PrintStream(err, true));
+	}
+
+	/** Runs the check and expects it to complete, whatever it finds. */
+	void check(String... options) {
+		List<String> args = new ArrayList<>(List.of("check", ws.root.toString(), "-o", reports.toString()));
+		args.addAll(List.of(options));
+		assertEquals(0, run(args.toArray(String[]::new)), err.toString());
+		assertEquals("", err.toString());
+	}
+
+	/** The form for people, with the padding of its tables removed. */
+	String text() throws IOException {
+		return Files.readString(reports.resolve("readiness-report.md")).replaceAll(" +", " ");
+	}
+
+	Map<String, Object> json() throws IOException {
+		return Json.parseObject(Files.readString(reports.resolve("readiness-report.json")));
+	}
+
+	void assertHas(String text, String part) {
+		assertTrue(text.contains(part), () -> "no \"" + part + "\" in:\n" + text);
+	}
+
+	static String launch(String type, String attributes) {
+		return "<launchConfiguration type=\"" + type + "\">" + attributes + "</launchConfiguration>";
+	}
+
+	/** The texts of the findings with this id. All of them must have this severity. */
+	List<String> findings(String id, String severity) throws IOException {
+		List<Object> found = Json.asList(json().get("findings")).stream()
+				.filter(f -> id.equals(Json.getString(f, "id"))).toList();
+		found.forEach(f -> assertEquals(severity, Json.getString(f, "severity")));
+		return found.stream().map(f -> Json.getString(f, "text")).toList();
+	}
+
+	/** Makes a target platform from a folder with one Equinox for each version. Returns the folder. */
+	Path equinox(String... versions) throws IOException {
+		Path lib = targetPlatform("<location path=\"${project_loc:/com.x.target}/lib\" type=\"Directory\"/>").resolve("lib");
+		for (String version : versions) {
+			TestJars.bundle(lib.resolve("org.eclipse.osgi_" + version + ".jar"), "org.eclipse.osgi", version);
+		}
+		return Files.createDirectories(lib);
+	}
+
+	Path targetPlatform(String locations) throws IOException {
+		Path project = ws.project("com.x.target", "com.x.target");
+		TestWorkspace.write(project.resolve("t.target"),
+				"<target name=\"t\"><locations>" + locations + "</locations></target>");
+		ws.prefs("resource:/com.x.target/t.target");
+		return project;
+	}
+}

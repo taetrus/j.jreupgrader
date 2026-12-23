@@ -167,6 +167,7 @@ A local web page shows the progress, what I must do, what was done and what rema
   - options that keep Java 8 behaviour for charset, locale formats and `SecurityManager`
   - an explicit source encoding, because the compiler assumes UTF-8 since Java 18
   - workspace settings
+- The option for `SecurityManager` stops Equinox older than 3.16.300 from starting. If the application has an older version, the upgrader does not add the option. It warns the developer that Equinox must be updated first. The readiness check gives the same warning.
 - The readiness check on the first real application decides which rules are added or come first.
 - Tycho changes only if its version cannot build for Java 21.
 - Our own rules are used, not OpenRewrite. The research found no OSGi support in it, and its prebuilt recipes appear to be restricted for commercial use.
@@ -253,7 +254,9 @@ Equinox, with small test bundles on Java 21:
 - **Default charset:** with a system locale that is not UTF-8, Java 8 used ISO-8859-1 and Java 21 used UTF-8. `-Dfile.encoding=COMPAT` restored the Java 8 result.
 - **Date formats:** the US date and time format differs between Java 8 and Java 21. `-Djava.locale.providers=COMPAT` restored it, with a warning that this option will be removed.
 - **Options that stop Java 21 from starting:** `-XX:MaxPermSize`, `-XX:PermSize`, `-XX:+UseConcMarkSweepGC`, `-XX:+UseParNewGC`, `-XX:+AggressiveOpts`, `-Djava.endorsed.dirs`, `-Djava.ext.dirs`. All of them start on Java 8.
-- **Security manager:** `System.setSecurityManager` fails on Java 21 unless `-Djava.security.manager=allow` is set.
+- **Security manager:** `System.setSecurityManager` fails on Java 21 unless `-Djava.security.manager=allow` is set. With this option, Equinox 3.13.0 to 3.16.200 did not start, because it reads the value `allow` as the name of a class. Equinox 3.16.300 to 3.24.200 started. The other uses of `SecurityManager` still work: `System.getSecurityManager()` gives `null`, and `getClassContext` of a subclass gives the call stack.
+- **Packages that another bundle provides:** a Java 8 bundle that uses `javax.annotation` without an import works on Java 8. On Java 21 it fails with `NoClassDefFoundError`, also if another bundle exports the package. It works if it imports the package, also with `DynamicImport-Package`, or if it requires the bundle. A bundle that a required bundle re-exports also works, and a fragment of a required bundle.
+- **Methods that always fail:** `stop`, `suspend` and `resume` of `Thread` and `ThreadGroup`, and `Thread.countStackFrames`, throw `UnsupportedOperationException` on Java 21.
 - **JDK internals:** reflection into `java.lang.String` fails on Java 21 unless `--add-opens` is set.
 - **JavaScript engine:** Java 8 has one and Java 21 has none.
 - **Workspace and Maven can disagree:** in `p.osgi.ds`, Maven builds 17 bundles and the Eclipse workspace has 7 of them. The application has 5 product files.

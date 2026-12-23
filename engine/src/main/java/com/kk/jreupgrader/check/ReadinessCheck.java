@@ -42,6 +42,7 @@ public final class ReadinessCheck {
 					+ (downloads == 1 ? " Maven or p2 location" : " Maven or p2 locations")
 					+ ". The check does not read the bundles from there."));
 		}
+		ApiCheck.run(bundles, contents.targetBundles(), equinoxVersions, findings);
 		mavenBuild(bundles, findings);
 		executionEnvironments(bundles, findings);
 		return new ReadinessReport(workspace, contents.projectFolders(), equinoxVersions, bundles,

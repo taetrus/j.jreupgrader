@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.model.Kind;
@@ -22,11 +23,21 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
-			"Uses of APIs that Java 21 lacks or blocks, in the application and in third-party bundles.",
 			"JVM options that Java 21 refuses, in launch configurations, product files and scripts.",
 			"Start scripts. They are not in the list of ways to start.",
 			"Code that can behave differently on Java 21, because of the default charset, locale formats or the source encoding.",
 			"Maven modules, and bundles from Maven or p2 locations of the target platform.");
+
+	private static final List<String> CANNOT_FIND = List.of("Classes that the code loads by name, for example with `Class.forName`.",
+			"Access to JDK internals through reflection, for example `setAccessible`. Java 21 refuses most of it.",
+			"Methods that Java 21 does not have, if a class inherits them through a class in another bundle.",
+			"Internal classes that only the Java 8 of one vendor has. The list of APIs comes from OpenJDK.",
+			"Classes that are not in the Java 8 runtime, for example those in `tools.jar`.",
+			"Wrong versions of the packages that bundles import and export. The check compares only the names.",
+			"Problems in source files that changed after the last build. The check reads the compiled classes.",
+			"Problems in code that is not Java, for example in scripts and native libraries.");
+
+	private static final int MOST_CLASSES = 5;
 
 	public long count(Severity severity) {
 		return findings.stream().filter(f -> f.severity() == severity).count();
@@ -40,6 +51,8 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 				.append('\n');
 		out.append("\n## Not checked yet\n\nThis version of the check does not cover these points:\n\n");
 		NOT_CHECKED_YET.forEach(item -> out.append("- ").append(item).append('\n'));
+		out.append("\n## What the check cannot find\n\nA test of the application on Java 21 must find these problems:\n\n");
+		CANNOT_FIND.forEach(item -> out.append("- ").append(item).append('\n'));
 		out.append("\n## Findings\n");
 		for (Severity severity : Severity.values()) {
 			out.append("\n### ").append(severity.title).append(" (").append(count(severity)).append(")\n\n");
@@ -49,7 +62,11 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 						: "None.\n");
 			}
 			findings.stream().filter(f -> f.severity() == severity)
-					.forEach(f -> out.append("- ").append(f.text()).append('\n'));
+					.forEach(f -> {
+						out.append("- ").append(f.text()).append('\n');
+						f.uses().forEach(use -> out.append("  - ").append(code(use.name())).append(" in ")
+								.append(classes(use.classes())).append('\n'));
+					});
 		}
 		out.append("\n## Bundles (").append(bundles.size()).append(")\n\n");
 		table(out, List.of("Bundle", "Version", "Execution environment"), bundles.stream()
@@ -71,8 +88,11 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 		root.put("workspace", workspace.toString());
 		root.put("equinoxVersions", equinoxVersions);
 		root.put("notCheckedYet", NOT_CHECKED_YET);
+		root.put("cannotFind", CANNOT_FIND);
 		root.put("findings", findings.stream()
-				.map(f -> object("id", f.type().id(), "severity", f.severity().id, "text", f.text())).toList());
+				.map(f -> object("id", f.type().id(), "severity", f.severity().id, "text", f.text(), "uses",
+						f.uses().stream().map(u -> object("name", u.name(), "classes", u.classes())).toList()))
+				.toList());
 		root.put("bundles", bundles.stream().map(b -> object("name", b.name(), "version", b.version(),
 				"executionEnvironments", b.executionEnvironments(), "path", b.path())).toList());
 		root.put("waysToStart", waysToStart.stream()
@@ -80,6 +100,12 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 		root.put("otherProjects", otherProjects.stream()
 				.map(p -> object("name", p.name(), "type", type(p), "path", p.path())).toList());
 		return Json.stringifyPretty(root);
+	}
+
+	/** The JSON file has all classes. */
+	private static String classes(List<String> classes) {
+		String some = classes.stream().limit(MOST_CLASSES).map(ReadinessReport::code).collect(Collectors.joining(", "));
+		return classes.size() <= MOST_CLASSES ? some : some + " and " + (classes.size() - MOST_CLASSES) + " more";
 	}
 
 	private static String type(Project project) {

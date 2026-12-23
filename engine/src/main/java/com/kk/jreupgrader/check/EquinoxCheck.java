@@ -14,7 +14,23 @@ final class EquinoxCheck {
 	private static final String LOWEST_TEXT = " The lowest version that worked in our tests with bundles for Java 21 is "
 			+ LOWEST.text() + ".";
 
+	/** Older versions read the value "allow" of the option as the name of a class, and do not start. */
+	private static final OsgiVersion LOWEST_FOR_SECURITY_MANAGER = OsgiVersion.parse("3.16.300");
+
 	private EquinoxCheck() {
+	}
+
+	/** The upgrade needs an option for these bundles that stops an older Equinox from starting. */
+	static void securityManager(List<String> versions, List<String> bundles, List<Finding> findings) {
+		List<String> tooOld = versions.stream().map(OsgiVersion::parse)
+				.filter(v -> v != null && v.compareTo(LOWEST_FOR_SECURITY_MANAGER) < 0).map(OsgiVersion::text).toList();
+		if (!tooOld.isEmpty() && !bundles.isEmpty()) {
+			findings.add(new Finding(FindingType.EQUINOX_TOO_OLD_FOR_SECURITY_MANAGER, "Equinox "
+					+ String.join(", ", tooOld) + " is too old for the option `-Djava.security.manager=allow`. These bundles"
+					+ " set a security manager, so they need this option on Java 21: `" + String.join("`, `", bundles)
+					+ "`. In our tests, Equinox 3.13.0 to 3.16.200 did not start with the option, and "
+					+ LOWEST_FOR_SECURITY_MANAGER.text() + " did. Update Equinox before you add the option."));
+		}
 	}
 
 	/** Returns the versions, the lowest first. */
