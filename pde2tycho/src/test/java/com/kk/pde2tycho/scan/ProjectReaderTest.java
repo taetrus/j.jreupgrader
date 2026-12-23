@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -35,7 +34,7 @@ class ProjectReaderTest {
 	void pluginDropsDirectivesAndTakesFirstBree() throws IOException {
 		write("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nBundle-SymbolicName: com.x.api;singleton:=true\n"
 				+ "Bundle-Version: 1.2.0.qualifier\nBundle-RequiredExecutionEnvironment: JavaSE-17, JavaSE-21\n");
-		Project p = ProjectReader.read("api", dir, new ArrayList<>());
+		Project p = ProjectReader.read("api", dir, new ScanLog());
 		assertEquals(Kind.PLUGIN, p.kind());
 		assertEquals("com.x.api", p.bsn());
 		assertEquals("1.2.0.qualifier", p.version());
@@ -47,20 +46,20 @@ class ProjectReaderTest {
 	void fragmentIsDetectedByFragmentHost() throws IOException {
 		write("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nBundle-SymbolicName: com.x.frag\n"
 				+ "Bundle-Version: 1.0.0\nFragment-Host: com.x.api\n");
-		assertEquals(Kind.FRAGMENT, ProjectReader.read("frag", dir, new ArrayList<>()).kind());
+		assertEquals(Kind.FRAGMENT, ProjectReader.read("frag", dir, new ScanLog()).kind());
 	}
 
 	@Test
 	void manifestWithoutTrailingNewlineKeepsLastHeader() throws IOException {
 		write("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nBundle-SymbolicName: com.x\nBundle-Version: 3.1.4");
-		assertEquals("3.1.4", ProjectReader.read("x", dir, new ArrayList<>()).version());
+		assertEquals("3.1.4", ProjectReader.read("x", dir, new ScanLog()).version());
 	}
 
 	@Test
 	void featureListsItsPlugins() throws IOException {
 		write("feature.xml", "<feature id=\"com.x.feature\" version=\"1.0.0.qualifier\">"
 				+ "<plugin id=\"com.x.api\" version=\"0.0.0\"/><plugin id=\"com.x.imp\" version=\"0.0.0\"/></feature>");
-		Project p = ProjectReader.read("feature", dir, new ArrayList<>());
+		Project p = ProjectReader.read("feature", dir, new ScanLog());
 		assertEquals(Kind.FEATURE, p.kind());
 		assertEquals("com.x.feature", p.bsn());
 		assertEquals(List.of("com.x.api", "com.x.imp"), p.featurePlugins());
@@ -69,7 +68,7 @@ class ProjectReaderTest {
 	@Test
 	void folderWithATargetFileIsATargetProject() throws IOException {
 		write("x.target", "<target/>");
-		Project p = ProjectReader.read("t", dir, new ArrayList<>());
+		Project p = ProjectReader.read("t", dir, new ScanLog());
 		assertEquals(Kind.TARGET, p.kind());
 		assertFalse(p.selected());
 	}
@@ -77,7 +76,7 @@ class ProjectReaderTest {
 	@Test
 	void anythingElseIsOtherAndNotSelected() throws IOException {
 		write("pom.xml", "<project/>");
-		Project p = ProjectReader.read("parent", dir, new ArrayList<>());
+		Project p = ProjectReader.read("parent", dir, new ScanLog());
 		assertEquals(Kind.OTHER, p.kind());
 		assertFalse(p.selected());
 	}
@@ -87,8 +86,9 @@ class ProjectReaderTest {
 		write("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nBundle-SymbolicName: com.x\n");
 		write("build.properties", "source.. = src/\nbin.includes = META-INF/,.\n");
 		Files.createDirectories(dir.resolve("src/test/java"));
-		List<String> warnings = new ArrayList<>();
-		ProjectReader.read("x", dir, warnings);
+		ScanLog log = new ScanLog();
+		List<String> warnings = log.warnings;
+		ProjectReader.read("x", dir, log);
 		assertEquals(1, warnings.size());
 		assertTrue(warnings.get(0).contains("src_test/"), warnings.get(0));
 	}

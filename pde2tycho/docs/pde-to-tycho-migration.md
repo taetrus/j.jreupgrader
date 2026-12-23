@@ -16,7 +16,7 @@ build with these parts:
 |------|---------------------------|
 | The projects and their locations | `.metadata/.plugins/org.eclipse.core.resources/.projects/<name>/.location`. This is a binary file that contains `URI//file:/path/to/project`. If there is no `.location` file, the project is in the workspace folder. |
 | The active target platform | `.metadata/.plugins/org.eclipse.core.runtime/.settings/org.eclipse.pde.core.prefs`, key `workspace_target_handle`. The value is `resource:/<project>/<file>.target`, a `file:` URI, or a target in `.metadata/.plugins/org.eclipse.pde.core/.local_targets/`. |
-| Launch configurations | `.metadata/.plugins/org.eclipse.debug.core/.launches/*.launch`, and each `*.launch` file in a project |
+| Launch configurations | `.metadata/.plugins/org.eclipse.debug.core/.launches/*.launch`, and each `*.launch` file in a project, but not in `.git`, `.metadata` or a folder with build output |
 | The bundles that the last run of a launch used | `.metadata/.plugins/org.eclipse.pde.core/<launch name>/config.ini`, key `osgi.bundles` |
 
 The bundles of a launch are `setEntry` values with the form `id@startLevel:autoStart`.

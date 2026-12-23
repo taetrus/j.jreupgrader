@@ -22,8 +22,20 @@ public final class TargetReader {
 		String resolve(String name, String arg);
 	}
 
-	/** Verbatim Maven/InstallableUnit location elements, plus every jar of Directory/Profile locations. */
-	public record Content(List<String> locations, List<Path> jars) {
+	/**
+	 * Verbatim Maven/InstallableUnit location elements, plus every jar and every unpacked bundle of
+	 * Directory/Profile locations. {@code selection} is null if the target uses all of its bundles.
+	 */
+	record Content(List<String> locations, List<Path> jars, List<Path> unpacked, List<Selected> selection) {
+
+		boolean selects(TargetBundle bundle) {
+			return selection == null || selection.stream().anyMatch(s -> s.id().equals(bundle.bsn())
+					&& (s.version().isEmpty() || s.version().equals(bundle.version())));
+		}
+	}
+
+	/** A bundle that a target file selects. The version can be empty. */
+	record Selected(String id, String version) {
 	}
 
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}:]+)(?::([^}]*))?}");
@@ -31,56 +43,83 @@ public final class TargetReader {
 	private TargetReader() {
 	}
 
-	public static Content read(Path targetFile, Variables vars, List<String> warnings) throws IOException {
+	static Content read(Path targetFile, Variables vars, ScanLog log) throws IOException {
 		Element root = Xml.parse(targetFile).getDocumentElement();
 		List<String> locations = new ArrayList<>();
 		List<Path> jars = new ArrayList<>();
+		List<Path> unpacked = new ArrayList<>();
+		if (Xml.children(root, "locations").stream().allMatch(group -> Xml.children(group, "location").isEmpty())) {
+			// e.g. a file from Eclipse 3.4, which has another format
+			log.unread(Unread.Kind.TARGET_PLATFORM, "Target file " + targetFile + " has no locations");
+		}
 		for (Element group : Xml.children(root, "locations")) {
 			for (Element location : Xml.children(group, "location")) {
 				String type = location.getAttribute("type");
 				switch (type) {
 					case "Maven", "InstallableUnit" -> locations.add(Xml.toString(location));
-					case "Directory" -> addDirectoryJars(location.getAttribute("path"), vars, jars, warnings);
+					case "Directory" -> addDirectoryBundles(location.getAttribute("path"), vars, jars, unpacked, log);
 					case "Profile" -> {
-						addDirectoryJars(location.getAttribute("path"), vars, jars, warnings);
-						warnings.add("Target location " + location.getAttribute("path") + " is a Profile: it pulls in a"
+						addDirectoryBundles(location.getAttribute("path"), vars, jars, unpacked, log);
+						log.warnings.add("Target location " + location.getAttribute("path") + " is a Profile: it pulls in a"
 								+ " whole Eclipse installation (often hundreds of jars, all vendored when not on Maven"
 								+ " Central). It is best replaced by a p2 site (InstallableUnit) location listing only"
 								+ " the features you need");
 					}
-					default -> warnings.add("Target location type '" + type
-							+ "' is not supported; add its bundles to the generated target by hand");
+					default -> log.unread(Unread.Kind.TARGET_PLATFORM,
+							"Target location type '" + type + "' is not supported",
+							"; add its bundles to the generated target by hand");
 				}
 			}
 		}
-		return new Content(locations, jars);
+		return new Content(locations, jars, unpacked, selection(root, targetFile, log));
 	}
 
-	private static void addDirectoryJars(String rawPath, Variables vars, List<Path> jars, List<String> warnings)
-			throws IOException {
+	private static List<Selected> selection(Element root, Path targetFile, ScanLog log) {
+		List<Element> selections = Stream.of("includeBundles", "optionalBundles")
+				.flatMap(tag -> Xml.children(root, tag).stream()).toList();
+		if (selections.isEmpty()) {
+			return null;
+		}
+		if (selections.stream().anyMatch(e -> !Xml.children(e, "feature").isEmpty())) {
+			log.unread(Unread.Kind.TARGET_PLATFORM,
+					"Target file " + targetFile + " selects features, which are not read; all its bundles are used");
+			return null;
+		}
+		return selections.stream().flatMap(e -> Xml.children(e, "plugin").stream())
+				.map(e -> new Selected(e.getAttribute("id"), e.getAttribute("version"))).toList();
+	}
+
+	private static void addDirectoryBundles(String rawPath, Variables vars, List<Path> jars, List<Path> unpacked,
+			ScanLog log) throws IOException {
 		String path = substitute(rawPath, vars);
 		if (path == null) {
-			warnings.add("Target location " + rawPath + " uses a variable scan cannot resolve; skipped"
+			log.unread(Unread.Kind.TARGET_PLATFORM, "Target location " + rawPath + " uses a variable scan cannot resolve; skipped"
 					+ " (for ${eclipse_home} pass --eclipse-home <Eclipse installation>)");
 			return;
 		}
 		Path dir = Path.of(path);
 		if (!Files.isDirectory(dir)) {
-			warnings.add("Target location " + dir + " does not exist; skipped");
+			log.unread(Unread.Kind.TARGET_PLATFORM, "Target location " + dir + " does not exist; skipped");
 			return;
 		}
-		addJars(dir, jars, warnings);
+		int before = jars.size() + unpacked.size();
+		addBundles(dir, jars, unpacked, log.warnings);
 		if (Files.isDirectory(dir.resolve("plugins"))) {
-			addJars(dir.resolve("plugins"), jars, warnings);
+			addBundles(dir.resolve("plugins"), jars, unpacked, log.warnings);
+		}
+		if (jars.size() + unpacked.size() == before) {
+			log.unread(Unread.Kind.TARGET_PLATFORM, "Target location " + dir + " has no bundles");
 		}
 	}
 
-	private static void addJars(Path dir, List<Path> jars, List<String> warnings) throws IOException {
+	private static void addBundles(Path dir, List<Path> jars, List<Path> unpacked, List<String> warnings)
+			throws IOException {
 		try (Stream<Path> entries = Files.list(dir)) {
 			for (Path entry : (Iterable<Path>) entries.sorted()::iterator) {
 				if (entry.getFileName().toString().endsWith(".jar") && Files.isRegularFile(entry)) {
 					jars.add(entry);
 				} else if (Files.isRegularFile(entry.resolve("META-INF/MANIFEST.MF"))) {
+					unpacked.add(entry);
 					warnings.add("Unpacked bundle directory " + entry
 							+ " is not migrated; jar it and put it in the generated target's vendor/plugins");
 				}

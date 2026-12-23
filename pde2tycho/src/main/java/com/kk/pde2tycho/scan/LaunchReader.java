@@ -98,7 +98,11 @@ public final class LaunchReader {
 
 	/** The launch configuration type id, e.g. org.eclipse.pde.ui.EquinoxLauncher. */
 	public static String type(Path file) throws IOException {
-		return Xml.parse(file).getDocumentElement().getAttribute("type");
+		Element root = Xml.parse(file).getDocumentElement();
+		if (!root.getTagName().equals("launchConfiguration") || root.getAttribute("type").isBlank()) {
+			throw new IOException("It is not a launch configuration");
+		}
+		return root.getAttribute("type");
 	}
 
 	/** "id@level:autoStart", where either part may be "default" and id may carry "*version". */

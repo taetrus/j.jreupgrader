@@ -23,3 +23,8 @@ These parts changed for this repository:
 - The launch scripts use the Maven Wrapper in the root folder, and the `java` of `JAVA_HOME`. `pde2tycho.sh` also works through a symbolic link to this folder.
 - The paths and links in the guide agree with this repository.
 - The test that compares the wrapper templates with the Maven Wrapper in the root folder now fails if there is no wrapper. Before, it passed.
+- `scan` continues if the target file, the PDE preferences, `build.properties` or a folder is damaged or not readable. Before, it stopped with exit code 1.
+- `scan` finds launch files at any depth in a project, also through symbolic links. It does not search `.git`, `.metadata`, the output folder in `.classpath` or the `target` folder of a Maven build. Before, it looked only two levels deep.
+- `scan` reads manifests with the rules of Equinox. Before, it refused some manifests that Eclipse accepts, for example with a line longer than 512 bytes.
+- `scan` finds a target file with a space in its name. It has new warnings for a plug-in project without a usable manifest and for linked folders of Eclipse. It also warns about target files and target locations without bundles.
+- The engine gets more information from a scan than `migration.json` has. Examples are the product files and the list of what the scan could not read.

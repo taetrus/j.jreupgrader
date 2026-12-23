@@ -319,4 +319,30 @@ class WorkspaceScannerTest {
 		assertTrue(inv.warnings().stream().anyMatch(w -> w.contains("Launch app") && w.contains("differ")),
 				inv.warnings().toString());
 	}
+
+	@Test
+	void damagedTargetIsAWarningNotAFailure() throws IOException {
+		Path target = ws.bundle("com.x.api", "com.x.api").resolve("t.target");
+		TestWorkspace.write(target, "<target><broken");
+		ws.prefs("resource:/com.x.api/t.target");
+		Inventory inv = scan();
+		assertEquals(1, inv.projects().size());
+		assertTrue(inv.warnings().stream().anyMatch(w -> w.startsWith("Active target platform skipped: cannot read "
+				+ target) && w.contains("migration.json")), inv.warnings().toString());
+	}
+
+	@Test
+	void damagedBuildPropertiesKeepTheProject() throws IOException {
+		TestWorkspace.write(ws.bundle("com.x.api", "com.x.api").resolve("build.properties"), "source.. = src\\util\n");
+		assertEquals(1, scan().projects().size());
+	}
+
+	@Test
+	void launchFilesAreFoundAtAnyDepth() throws IOException {
+		TestWorkspace.write(ws.bundle("com.x.api", "com.x.api").resolve("a/b/c/deep.launch"),
+				"<launchConfiguration type=\"org.eclipse.pde.ui.EquinoxLauncher\"><setAttribute"
+						+ " key=\"selected_workspace_bundles\"><setEntry value=\"com.x.api@default:default\"/>"
+						+ "</setAttribute></launchConfiguration>");
+		assertEquals("deep", scan().launches().get(0).name());
+	}
 }

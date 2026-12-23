@@ -11,12 +11,12 @@ import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
 /** Writes small jars for tests. */
-final class TestJars {
+public final class TestJars {
 
 	private TestJars() {
 	}
 
-	static Path bundle(Path file, String bsn, String version) throws IOException {
+	public static Path bundle(Path file, String bsn, String version) throws IOException {
 		Manifest manifest = new Manifest();
 		manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
 		manifest.getMainAttributes().putValue("Bundle-ManifestVersion", "2");
@@ -30,7 +30,7 @@ final class TestJars {
 	}
 
 	/** No manifest: not an OSGi bundle. One entry, because an empty zip cannot be written. */
-	static Path plain(Path file) throws IOException {
+	public static Path plain(Path file) throws IOException {
 		Files.createDirectories(file.getParent());
 		try (OutputStream out = Files.newOutputStream(file); JarOutputStream jar = new JarOutputStream(out)) {
 			jar.putNextEntry(new JarEntry("readme.txt"));

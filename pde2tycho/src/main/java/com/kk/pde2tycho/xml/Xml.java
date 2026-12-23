@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.OutputKeys;
@@ -20,6 +21,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
 
 /** The few DOM operations the tool needs, on the JDK's own XML stack. */
 public final class Xml {
@@ -33,7 +35,10 @@ public final class Xml {
 			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
 			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
 			factory.setExpandEntityReferences(false);
-			return factory.newDocumentBuilder().parse(file.toFile());
+			DocumentBuilder builder = factory.newDocumentBuilder();
+			// The default handler also prints each error to System.err.
+			builder.setErrorHandler(new DefaultHandler());
+			return builder.parse(file.toFile());
 		} catch (ParserConfigurationException | SAXException e) {
 			throw new IOException("Cannot parse " + file + ": " + e.getMessage(), e);
 		}

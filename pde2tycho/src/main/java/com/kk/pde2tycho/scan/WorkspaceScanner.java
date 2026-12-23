@@ -2,10 +2,16 @@ package com.kk.pde2tycho.scan;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemLoopException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -28,8 +34,9 @@ import com.kk.pde2tycho.model.Project;
 import com.kk.pde2tycho.model.Target;
 import com.kk.pde2tycho.model.TargetJar;
 import com.kk.pde2tycho.resolve.ArtifactResolver;
+import com.kk.pde2tycho.xml.Xml;
 
-/** Reads an Eclipse workspace's .metadata into an {@link Inventory}. Never writes anything. */
+/** Reads an Eclipse workspace: its .metadata, and the projects and target platform that it names. Never writes anything. */
 public final class WorkspaceScanner {
 
 	public static final List<String> DEFAULT_ENVIRONMENTS = List.of("macosx/cocoa/aarch64", "macosx/cocoa/x86_64",
@@ -41,6 +48,9 @@ public final class WorkspaceScanner {
 
 	/** Progress is reported after every this many target jars (a Profile location can hold hundreds). */
 	private static final int PROGRESS_EVERY = 25;
+
+	private static final String EMPTY_TARGET_ADVICE = "; the generated target platform starts empty. To fill it, add a Maven"
+			+ " or p2 (InstallableUnit) location to target.locations in migration.json, or rescan with a real .target";
 
 	private final ArtifactResolver resolver;
 	private final Path eclipseHome;
@@ -56,12 +66,17 @@ public final class WorkspaceScanner {
 	}
 
 	public Inventory scan(Path workspace) throws IOException {
+		return read(workspace).inventory();
+	}
+
+	public WorkspaceContents read(Path workspace) throws IOException {
 		Path plugins = workspace.resolve(".metadata/.plugins");
 		if (!Files.isDirectory(plugins)) {
 			throw new IOException(workspace + " is not an Eclipse workspace (no .metadata/.plugins)");
 		}
-		List<String> warnings = new ArrayList<>();
-		Map<String, Path> locations = projectLocations(workspace, plugins, warnings);
+		ScanLog log = new ScanLog();
+		List<String> warnings = log.warnings;
+		Map<String, Path> locations = projectLocations(workspace, plugins, log);
 		for (Path extra : extraProjects) {
 			Path dir = extra.toAbsolutePath().normalize();
 			String name = dir.getFileName().toString();
@@ -72,18 +87,20 @@ public final class WorkspaceScanner {
 						+ "; kept the workspace one");
 			}
 		}
-		List<Project> projects = deselectIncompleteFeatures(readProjects(locations, warnings), warnings);
+		List<Project> projects = deselectIncompleteFeatures(readProjects(locations, log), warnings);
 		String groupId = groupId(projects);
-		Target target = readActiveTarget(workspace, plugins, locations, warnings);
-		List<Launch> launches = readLaunches(plugins, locations, groupId, warnings);
-		return new Inventory(workspace.toString(), groupId, "1.0.0-SNAPSHOT", TYCHO_VERSION, DEFAULT_ENVIRONMENTS,
-				projects, target, launches, warnings);
+		List<TargetBundle> targetBundles = new ArrayList<>();
+		Target target = readActiveTarget(workspace, plugins, locations, targetBundles, log);
+		List<StartFile> startFiles = readStartFiles(plugins, locations, log);
+		List<Launch> launches = readLaunches(startFiles, plugins, groupId, log);
+		return new WorkspaceContents(new Inventory(workspace.toString(), groupId, "1.0.0-SNAPSHOT", TYCHO_VERSION,
+				DEFAULT_ENVIRONMENTS, projects, target, launches, warnings), List.copyOf(locations.values()),
+				executionEnvironments(projects, locations), targetBundles, startFiles, log.unread);
 	}
 
 	// ---- projects ------------------------------------------------------------
 
-	private static Map<String, Path> projectLocations(Path workspace, Path plugins, List<String> warnings)
-			throws IOException {
+	private static Map<String, Path> projectLocations(Path workspace, Path plugins, ScanLog log) {
 		Map<String, Path> result = new TreeMap<>();
 		Path dir = plugins.resolve("org.eclipse.core.resources/.projects");
 		if (!Files.isDirectory(dir)) {
@@ -100,7 +117,8 @@ public final class WorkspaceScanner {
 					location = readLocation(entry.resolve(".location"));
 				} catch (IOException | RuntimeException e) {
 					// e.g. a project on a non-file: file system, or a malformed URI
-					warnings.add("Project " + name + ": cannot read its location (" + e.getMessage() + "); skipped");
+					log.unread(Unread.Kind.PROJECT,
+							"Project " + name + ": cannot read its location (" + e.getMessage() + "); skipped");
 					continue;
 				}
 				if (location == null) {
@@ -109,9 +127,12 @@ public final class WorkspaceScanner {
 				if (Files.isDirectory(location)) {
 					result.put(name, location);
 				} else {
-					warnings.add("Project " + name + ": location " + location + " does not exist; skipped");
+					log.unread(Unread.Kind.PROJECT,
+							"Project " + name + ": location " + location + " does not exist; skipped");
 				}
 			}
+		} catch (IOException | UncheckedIOException e) {
+			log.unread(Unread.Kind.PROJECT, "Cannot read all projects in " + dir + " (" + ScanLog.reason(e) + ")");
 		}
 		return result;
 	}
@@ -133,13 +154,24 @@ public final class WorkspaceScanner {
 		return null;
 	}
 
-	private static List<Project> readProjects(Map<String, Path> locations, List<String> warnings) {
+	private static Map<String, List<String>> executionEnvironments(List<Project> projects,
+			Map<String, Path> locations) throws IOException {
+		Map<String, List<String>> result = new TreeMap<>();
+		for (Project p : projects) {
+			if (p.kind().isBundle()) {
+				result.put(p.name(), ProjectReader.executionEnvironments(locations.get(p.name())));
+			}
+		}
+		return result;
+	}
+
+	private static List<Project> readProjects(Map<String, Path> locations, ScanLog log) {
 		List<Project> projects = new ArrayList<>();
 		for (Map.Entry<String, Path> e : locations.entrySet()) {
 			try {
-				projects.add(ProjectReader.read(e.getKey(), e.getValue(), warnings));
-			} catch (IOException ex) {
-				warnings.add("Project " + e.getKey() + " skipped: " + ex.getMessage());
+				projects.add(ProjectReader.read(e.getKey(), e.getValue(), log));
+			} catch (IOException | RuntimeException ex) {
+				log.unread(Unread.Kind.PROJECT, "Project " + e.getKey() + " skipped: " + ScanLog.reason(ex));
 			}
 		}
 		return projects;
@@ -147,7 +179,7 @@ public final class WorkspaceScanner {
 
 	/** A feature including plug-ins the workspace lacks would fail the build, so it starts deselected. */
 	private static List<Project> deselectIncompleteFeatures(List<Project> projects, List<String> warnings) {
-		Set<String> bundles = projects.stream().filter(p -> p.kind() == Kind.PLUGIN || p.kind() == Kind.FRAGMENT)
+		Set<String> bundles = projects.stream().filter(p -> p.kind().isBundle())
 				.map(Project::bsn).collect(Collectors.toSet());
 		List<Project> out = new ArrayList<>();
 		for (Project p : projects) {
@@ -186,17 +218,37 @@ public final class WorkspaceScanner {
 
 	// ---- target --------------------------------------------------------------
 
-	private Target readActiveTarget(Path workspace, Path plugins, Map<String, Path> locations, List<String> warnings)
-			throws IOException {
-		String handle = activeTargetHandle(plugins);
-		Path file = resolveHandle(handle, plugins, locations);
-		if (file == null || !Files.isRegularFile(file)) {
-			warnings.add("No active target file found (workspace_target_handle=" + handle
-					+ "); the generated target platform starts empty. To fill it, add a Maven or p2 (InstallableUnit)"
-					+ " location to target.locations in migration.json, or rescan with a real .target");
-			return new Target(null, List.of(), List.of(), List.of());
+	private Target readActiveTarget(Path workspace, Path plugins, Map<String, Path> locations,
+			List<TargetBundle> bundles, ScanLog log) {
+		Path prefs = plugins.resolve("org.eclipse.core.runtime/.settings/org.eclipse.pde.core.prefs");
+		Path file = null;
+		TargetReader.Content content;
+		try {
+			String handle = activeTargetHandle(prefs);
+			file = resolveHandle(handle, plugins, locations);
+			if (file == null || !Files.isRegularFile(file)) {
+				log.unread(Unread.Kind.TARGET_PLATFORM,
+						"No active target file found (workspace_target_handle=" + handle + ")", EMPTY_TARGET_ADVICE);
+				return new Target(null, List.of(), List.of(), List.of());
+			}
+			content = TargetReader.read(file, variables(workspace, locations), log);
+		} catch (IOException | RuntimeException e) {
+			// e.g. a malformed handle, a target file that is not XML, or a folder without read access
+			log.unread(Unread.Kind.TARGET_PLATFORM, "Active target platform skipped: cannot read "
+					+ (file == null ? prefs : file) + " (" + ScanLog.reason(e) + ")", EMPTY_TARGET_ADVICE);
+			return new Target(file == null ? null : file.toString(), List.of(), List.of(), List.of());
 		}
-		TargetReader.Content content = TargetReader.read(file, variables(workspace, locations), warnings);
+		for (Path unpacked : content.unpacked()) {
+			try {
+				Map<String, String> headers = Manifests.ofBundle(unpacked);
+				String bsn = Manifests.clause(headers.get("Bundle-SymbolicName"));
+				if (bsn != null) {
+					bundles.add(new TargetBundle(unpacked, bsn, headers.getOrDefault("Bundle-Version", "0.0.0")));
+				}
+			} catch (IOException e) {
+				log.unread(Unread.Kind.TARGET_PLATFORM, "Target bundle skipped: " + e.getMessage());
+			}
+		}
 		List<TargetJar> resolved = new ArrayList<>();
 		List<TargetJar> vendor = new ArrayList<>();
 		int total = content.jars().size();
@@ -215,13 +267,15 @@ public final class WorkspaceScanner {
 			try {
 				info = JarInfo.read(jar);
 			} catch (IOException | RuntimeException e) {
-				warnings.add("Target jar " + jar + " unreadable (" + e.getMessage() + "); skipped");
+				log.unread(Unread.Kind.TARGET_PLATFORM,
+						"Target jar " + jar + " unreadable (" + e.getMessage() + "); skipped");
 				continue;
 			}
 			if (info.bsn() == null) {
-				warnings.add("Target jar " + jar + " has no Bundle-SymbolicName (PDE ignores it too); skipped");
+				log.warnings.add("Target jar " + jar + " has no Bundle-SymbolicName (PDE ignores it too); skipped");
 				continue;
 			}
+			bundles.add(new TargetBundle(jar, info.bsn(), info.version()));
 			Optional<String> gav = Optional.empty();
 			String reason = "offline";
 			if (active != ArtifactResolver.OFFLINE) {
@@ -232,7 +286,7 @@ public final class WorkspaceScanner {
 				} catch (IOException e) {
 					reason = "Maven Central lookup failed: " + e.getMessage();
 					if (++failures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
-						warnings.add("Maven Central unreachable (" + e.getMessage()
+						log.warnings.add("Maven Central unreachable (" + e.getMessage()
 								+ "); the remaining directory jars are vendored");
 						active = ArtifactResolver.OFFLINE;
 					}
@@ -242,11 +296,11 @@ public final class WorkspaceScanner {
 					gav.isPresent() ? null : reason);
 			(gav.isPresent() ? resolved : vendor).add(entry);
 		}
+		bundles.removeIf(bundle -> !content.selects(bundle));
 		return new Target(file.toString(), content.locations(), resolved, vendor);
 	}
 
-	private static String activeTargetHandle(Path plugins) throws IOException {
-		Path prefs = plugins.resolve("org.eclipse.core.runtime/.settings/org.eclipse.pde.core.prefs");
+	private static String activeTargetHandle(Path prefs) throws IOException {
 		if (!Files.isRegularFile(prefs)) {
 			return null;
 		}
@@ -263,7 +317,8 @@ public final class WorkspaceScanner {
 			return null;
 		}
 		if (handle.startsWith("resource:/")) {
-			String resource = resourcePath(handle.substring("resource:".length()), locations);
+			// PDE writes the path as a URI, so a space is %20.
+			String resource = resourcePath(URI.create(handle).getPath(), locations);
 			return resource == null ? null : Path.of(resource);
 		}
 		if (handle.startsWith("file:")) {
@@ -296,24 +351,46 @@ public final class WorkspaceScanner {
 
 	// ---- launches ------------------------------------------------------------
 
-	private static List<Launch> readLaunches(Path plugins, Map<String, Path> locations, String groupId,
-			List<String> warnings) throws IOException {
+	private static List<StartFile> readStartFiles(Path plugins, Map<String, Path> locations, ScanLog log)
+			throws IOException {
 		Set<Path> files = new TreeSet<>();
-		collectLaunchFiles(plugins.resolve("org.eclipse.debug.core/.launches"), 1, files);
+		collectStartFiles(plugins.resolve("org.eclipse.debug.core/.launches"), files, log);
 		for (Path project : locations.values()) {
-			collectLaunchFiles(project, 2, files);
+			collectStartFiles(project, files, log);
 		}
+		List<StartFile> startFiles = new ArrayList<>();
+		for (Path file : files) {
+			boolean product = file.toString().endsWith(".product");
+			try {
+				if (product && !Xml.parse(file).getDocumentElement().getTagName().equals("product")) {
+					throw new IOException("It is not a product");
+				}
+				startFiles.add(new StartFile(file, product ? StartFile.PRODUCT : LaunchReader.type(file)));
+			} catch (IOException e) {
+				log.unread(Unread.Kind.START_FILE,
+						(product ? "Product file " : "Launch ") + file + " skipped: " + ScanLog.reason(e));
+			}
+		}
+		return startFiles;
+	}
+
+	private static List<Launch> readLaunches(List<StartFile> startFiles, Path plugins, String groupId, ScanLog log) {
+		List<String> warnings = log.warnings;
 		List<Launch> launches = new ArrayList<>();
 		// A shared launch file in a project and its local copy in .metadata have the same name.
 		Map<String, Launch> firstByName = new TreeMap<>();
 		Map<String, Path> firstFile = new TreeMap<>();
-		for (Path file : files) {
+		for (StartFile startFile : startFiles) {
+			Path file = startFile.file();
+			if (startFile.type().equals(StartFile.PRODUCT)) {
+				continue;
+			}
 			try {
 				Launch launch = LaunchReader.read(file);
 				if (launch == null) {
 					continue;
 				}
-				if (LaunchReader.type(file).toLowerCase(Locale.ROOT).contains("junit")) {
+				if (startFile.type().toLowerCase(Locale.ROOT).contains("junit")) {
 					warnings.add("Launch " + launch.name() + " is a JUnit Plug-in Test launch; skipped (tests are not"
 							+ " migrated into the product)");
 					continue;
@@ -350,7 +427,8 @@ public final class WorkspaceScanner {
 			} catch (IOException | RuntimeException e) {
 				// LaunchReader.parseEntry throws NumberFormatException for a malformed start level;
 				// a malformed launch becomes a warning and the scan continues.
-				warnings.add("Launch " + file + " skipped: " + e.getMessage());
+				log.unread(Unread.Kind.START_FILE, "Launch " + file + " skipped: its bundle list is damaged ("
+						+ e.getMessage() + ")");
 			}
 		}
 		if (launches.size() == 1) {
@@ -359,13 +437,59 @@ public final class WorkspaceScanner {
 		return launches;
 	}
 
-	private static void collectLaunchFiles(Path dir, int depth, Set<Path> out) throws IOException {
-		if (!Files.isDirectory(dir)) {
+	/** Launch and product files at any depth, but not the copies in build output. */
+	private static void collectStartFiles(Path root, Set<Path> out, ScanLog log) throws IOException {
+		if (!Files.isDirectory(root)) {
 			return;
 		}
-		try (Stream<Path> paths = Files.walk(dir, depth)) {
-			paths.filter(p -> p.getFileName().toString().endsWith(".launch") && Files.isRegularFile(p))
-					.map(p -> p.toAbsolutePath().normalize()).forEach(out::add);
+		Path output = outputFolder(root);
+		// A project can have a symbolic link to a folder with launch files.
+		Files.walkFileTree(root, Set.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
+			@Override
+			public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
+				if (dir.equals(root)) {
+					return FileVisitResult.CONTINUE;
+				}
+				String name = dir.getFileName().toString();
+				boolean skip = dir.equals(output) || name.equals(".git") || name.equals(".metadata")
+						|| name.equals("target") && Files.isRegularFile(dir.resolveSibling("pom.xml"));
+				return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+				String name = file.getFileName().toString();
+				if ((name.endsWith(".launch") || name.endsWith(".product")) && Files.isRegularFile(file)) {
+					out.add(file.toAbsolutePath().normalize());
+				}
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFileFailed(Path file, IOException e) {
+				if (e instanceof FileSystemLoopException) {
+					// a link to a folder that contains it, so the scan already reads that folder
+					return FileVisitResult.CONTINUE;
+				}
+				log.unread(Unread.Kind.PROJECT, "Cannot read " + file + " (" + ScanLog.reason(e) + "); skipped");
+				return FileVisitResult.CONTINUE;
+			}
+		});
+	}
+
+	/** The folder where Eclipse puts the compiled classes and copies of the other source files, or null. */
+	private static Path outputFolder(Path project) {
+		Path file = project.resolve(".classpath");
+		if (!Files.isRegularFile(file)) {
+			return null;
+		}
+		try {
+			return Xml.children(Xml.parse(file).getDocumentElement(), "classpathentry").stream()
+					.filter(e -> e.getAttribute("kind").equals("output")).findFirst()
+					.map(e -> project.resolve(e.getAttribute("path"))).orElse(null);
+		} catch (IOException | RuntimeException e) {
+			// Then the copies are listed too.
+			return null;
 		}
 	}
 
@@ -389,7 +513,7 @@ public final class WorkspaceScanner {
 			if (!Files.exists(path)) {
 				continue;
 			}
-			String bsn = Manifests.clause(Manifests.ofBundle(path).getValue("Bundle-SymbolicName"));
+			String bsn = Manifests.clause(Manifests.ofBundle(path).get("Bundle-SymbolicName"));
 			if (bsn != null && !launched.contains(bsn)) {
 				warnings.add("Launch " + launch.name() + ": its last run also started " + bsn
 						+ " (added by 'include required bundles'). The product pulls in required bundles itself;"

@@ -45,6 +45,14 @@
 						</manifest>
 					</archive>
 				</configuration>
+				<!-- The tests of the engine use the same small workspaces. -->
+				<executions>
+					<execution>
+						<goals>
+							<goal>test-jar</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 		</plugins>
 	</build>

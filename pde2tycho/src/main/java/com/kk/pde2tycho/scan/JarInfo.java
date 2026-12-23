@@ -7,15 +7,15 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.jar.Attributes;
+import java.util.Map;
 
 /** A jar's OSGi identity (null bsn = not a bundle) and SHA-1, the Maven Central search key. */
 public record JarInfo(String bsn, String version, String sha1) {
 
 	public static JarInfo read(Path jar) throws IOException {
-		Attributes headers = Manifests.ofJar(jar);
-		String version = headers.getValue("Bundle-Version");
-		return new JarInfo(Manifests.clause(headers.getValue("Bundle-SymbolicName")),
+		Map<String, String> headers = Manifests.ofJar(jar);
+		String version = headers.get("Bundle-Version");
+		return new JarInfo(Manifests.clause(headers.get("Bundle-SymbolicName")),
 				version == null ? "0.0.0" : version.trim(), sha1(jar));
 	}
 
