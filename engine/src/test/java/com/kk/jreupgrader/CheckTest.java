@@ -219,7 +219,7 @@ class CheckTest {
 		check();
 
 		assertHas(text(), "- Equinox: 3.13.0.v20180409-1500\n");
-		assertHas(text(), "### Blocks the upgrade (0)\n\nNone.\n");
+		assertHas(text(), "### Needs a change (0)\n\nNone.\n");
 		assertHas(text(), "## Bundles (0)\n\nNone.\n");
 		assertEquals(List.of(), json().get("findings"));
 	}
@@ -593,6 +593,25 @@ class CheckTest {
 		assertEquals(before, after);
 		assertTrue(before.size() > 20, before.keySet().toString());
 		assertHas(text(), "`com.x.a`");
+	}
+
+	/** Without this, a report with no blocker looks like permission to upgrade. */
+	@Test
+	void theReportSaysWhatIsNotCheckedYet() throws IOException {
+		equinox("3.13.0");
+		check();
+
+		String section = text().split("## Not checked yet\n")[1].split("\n## Findings\n")[0];
+		List<Object> notChecked = Json.asList(json().get("notCheckedYet"));
+		assertEquals(notChecked.size(), section.lines().filter(line -> line.startsWith("- ")).count());
+		notChecked.forEach(item -> assertHas(section, "\n- " + item + "\n"));
+		for (String topic : List.of("APIs that Java 21 lacks", "JVM options that Java 21 refuses", "Start scripts",
+				"default charset", "Maven modules")) {
+			assertHas(section, topic);
+		}
+		assertHas(text(), "### Blocks the upgrade (0)\n\nNone found, but this version does not check everything."
+				+ " See \"Not checked yet\".\n");
+		assertHas(out.toString(), "This version does not check everything. See \"Not checked yet\" in the report.");
 	}
 
 	@Test

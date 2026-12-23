@@ -19,3 +19,4 @@ ADR 0002 explains why the upgrade keeps the Java 8 behaviour. This list is the w
 - [ ] These findings are for information and do not block the upgrade.
 - [ ] The tests have calls that depend on the default and calls that do not. Only the first kind is found.
 - [ ] The README describes the findings.
+- [ ] The section "Not checked yet" of the report no longer lists what this ticket adds.

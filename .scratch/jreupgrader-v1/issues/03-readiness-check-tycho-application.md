@@ -16,3 +16,4 @@
 - [ ] The check does not need public internet access and does not run a Maven build. If it cannot find something without a build, the report says what is missing.
 - [ ] The check runs on a clone of `p.osgi.ds` with its workspace. It finds 17 bundles, the 10 bundles that the workspace does not have, and 5 product files, or this ticket explains the difference.
 - [ ] The README describes the check for a Tycho application.
+- [ ] The section "Not checked yet" of the report no longer lists what this ticket adds.

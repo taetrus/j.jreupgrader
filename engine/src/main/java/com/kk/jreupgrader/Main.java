@@ -97,6 +97,7 @@ public final class Main {
 		out.printf("%d bundle(s). Findings: %d block(s) the upgrade, %d need(s) a change, %d for information.%n",
 				report.bundles().size(), report.count(Severity.BLOCKS), report.count(Severity.NEEDS_CHANGE),
 				report.count(Severity.INFORMATION));
+		out.println("This version does not check everything. See \"Not checked yet\" in the report.");
 		out.println("Wrote " + text + " and " + json);
 	}
 

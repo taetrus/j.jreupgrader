@@ -34,12 +34,12 @@ Result for a clone of `g.greet.pde` with a copy of its workspace:
 - 3 bundles, `com.kk.greet.api`, `com.kk.greet.app` and `com.kk.greet.imp`. Each one declares JavaSE-1.8.
 - Equinox 3.22.0, which is new enough.
 - 1 way to start: the OSGi Framework launch `greet`.
-- 1 finding, which needs a change: the 3 bundles must declare JavaSE-21. Nothing blocks the upgrade.
+- 1 finding, which needs a change: the 3 bundles must declare JavaSE-21. The check found no blocker, but this version looks for only one kind: an Equinox version that is too old.
 - The files of the clone and of the workspace had the same hashes before and after the check.
 
 Other results:
 
-- 43 tests run the commands in-process, 4 tests start the jar, and 111 tests are for `pde2tycho`. All pass, also in a clean checkout.
+- 44 tests run the commands in-process, 4 tests start the jar, and 111 tests are for `pde2tycho`. All pass, also in a clean checkout.
 - For `g.greet.pde` and `p.osgi.ds`, `pde2tycho scan` gives the same `migration.json` as the original tool.
 - 2200 manifests, launch configurations, product files and jars with random damage did not stop the check.
 
@@ -54,4 +54,5 @@ Decisions:
 Limits and work for later:
 
 - The check does not read Equinox from Maven or p2 locations. It says so in the report. No ticket had p2 sites, so ticket 03 now has them.
+- A report without a blocker is not a permission to upgrade. The report has a section "Not checked yet", which tickets 03 to 06 make shorter.
 - Not tested: Windows, and a workspace that is open in Eclipse. A test locks the file `.metadata/.lock` in place of Eclipse.

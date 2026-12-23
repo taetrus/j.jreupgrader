@@ -16,3 +16,4 @@
 - [ ] Options in comments are not findings.
 - [ ] The report reminds the developer that start files outside the application's projects are not checked.
 - [ ] The README describes the findings.
+- [ ] The section "Not checked yet" of the report no longer lists what this ticket adds.

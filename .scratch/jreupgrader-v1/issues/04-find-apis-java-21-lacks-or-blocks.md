@@ -19,3 +19,4 @@
 - [ ] The tests have a bundle for each kind of problem and one bundle with no problem. The clean bundle gives no finding.
 - [ ] The search does not start or load the application's classes.
 - [ ] The README describes the findings.
+- [ ] The section "Not checked yet" of the report no longer lists what this ticket adds.

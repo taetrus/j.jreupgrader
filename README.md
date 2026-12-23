@@ -56,10 +56,13 @@ If the target platform uses `${eclipse_home}`, add `--eclipse-home <folder>` wit
 The report has these parts:
 
 - The version of Equinox in the target platform or in the workspace.
+- What this version does not check yet.
 - The findings.
 - The bundles in the workspace, with their versions and the execution environments that they declare.
 - The ways to start the application: launch configurations, launch groups and product files.
 - The projects that are not bundles.
+
+A report without a blocker does not show that the application is ready for Java 21. At this time, only an Equinox version that is too old can block the upgrade. The section "Not checked yet" of the report lists what is missing. In the JSON file, this list is `notCheckedYet`.
 
 A completed check has the exit code 0, also if it finds a problem that blocks the upgrade. To find such a problem in a program, read `severity` in the JSON file.
 
@@ -86,7 +89,7 @@ This version has these limits:
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It adds a finding for both.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
 - It does not list start scripts.
-- It does not search for APIs that Java 21 lacks, or for JVM options that Java 21 refuses.
+- It does not search for APIs that Java 21 lacks, for JVM options that Java 21 refuses, or for code that can behave differently.
 
 ## Build through a repository mirror
 
