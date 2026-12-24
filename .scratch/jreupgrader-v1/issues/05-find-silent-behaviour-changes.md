@@ -155,7 +155,6 @@ Decisions:
 Limits:
 
 - The report lists what the search cannot find.
-- If a Tycho application has output of Eclipse and of Maven, the check reads the output of Eclipse. It can be older.
 - Not tested: Windows, and an export with PDE that uses `javacDefaultEncoding`.
 
 ### 2026-12-24: decision
@@ -163,3 +162,9 @@ Limits:
 - A file that is not UTF-8 in a project without an explicit encoding for it now needs a change. The finding is `source-needs-encoding`. It still does not block the upgrade.
 - This replaces the criterion above that all findings of this ticket are for information. The reason is the table "Encoding of source files": Tycho 4.0.13 completed the build and put U+FFFD in the class. No start option can correct this.
 - The finding `source-not-utf8` stays for information. It is now only for files with an explicit encoding.
+
+### 2026-12-24: decision on the output of the compiler
+
+- For a Tycho application, the check now reads the output of Maven in `target` first. It reads the output of Eclipse only if `target` has no classes. This replaces the order from ticket 04. The build with Tycho writes to `target`, and the output of Eclipse can be older.
+- For a PDE application, the order is the same as before: Eclipse first, and then Maven.
+- The clone of `p.osgi.ds` has both outputs. The check now finds all 6 calls in it, and no classes with errors.

@@ -144,9 +144,10 @@ The check finds the local Maven repository in `.mvn/maven.config` or in `.m2/set
 
 The check searches the compiled classes of the bundles in the application and in the target platform. It also searches the jars inside the bundles. It reads the classes as data and does not load them.
 
-- For a project, the check reads what an export puts into the bundle. This is the compiler output of the source folders in `build.properties`, and the jars in `bin.includes` and `Bundle-ClassPath`. If there is no output of Eclipse, the check reads the output of Tycho in `target`. Build the application before you run the check.
+- For a project, the check reads what an export puts into the bundle. This is the compiler output of the source folders in `build.properties`, and the jars in `bin.includes` and `Bundle-ClassPath`. Build the application before you run the check.
+- For a PDE application, the check reads the output of Eclipse. If there is none, it reads the output of Maven in `target`. For a Tycho application, it reads `target` first, and the output of Eclipse only if `target` has no classes.
 - If `build.properties` has source folders for a jar, for example `source.app.jar`, the check reads the compiled classes and not the jar.
-- If a source file has errors, Eclipse writes a class without the code of the methods with errors. The check cannot search this code, so it adds a `not-compiled` finding. This also occurs for a Tycho application that has old output of Eclipse. Delete the old output or build it again without errors.
+- If a source file has errors, Eclipse writes a class without the code of the methods with errors. The check cannot search this code, so it adds a `not-compiled` finding. Build the application without errors, and run the check again.
 - The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
 - For a multi-release jar, the check reads the classes that Java 21 uses.
 - For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. In `not-compiled`, it has the start of the error message of Eclipse. The text form shows at most 5 classes for each package, but it shows each place in `default-charset` and `locale-data`. The JSON file has all of them in `uses`.

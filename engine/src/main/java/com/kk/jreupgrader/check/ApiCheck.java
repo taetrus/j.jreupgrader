@@ -149,14 +149,15 @@ final class ApiCheck {
 		this.findings = findings;
 	}
 
-	static void run(List<Bundle> workspace, List<TargetBundle> target, List<MissingBundle> missing,
+	/** {@code application} has the bundles of the application. {@code tycho} is true if Tycho builds them. */
+	static void run(List<Bundle> application, boolean tycho, List<TargetBundle> target, List<MissingBundle> missing,
 			List<String> equinoxVersions, List<Finding> findings) {
 		ApiCheck check = new ApiCheck(missing, findings);
 		BehaviourCheck behaviour = new BehaviourCheck(findings);
-		for (Bundle bundle : workspace) {
+		for (Bundle bundle : application) {
 			Path project = Path.of(bundle.path());
 			Searched searched = new Searched(bundle.name(), "Bundle `" + bundle.name() + "` " + bundle.version(), project);
-			BundleClasses read = BundleClasses.ofProject(project, searched.headers);
+			BundleClasses read = BundleClasses.ofProject(project, searched.headers, tycho);
 			check.search(searched, read);
 			behaviour.application(searched.name, searched.title, file(searched), read);
 		}
@@ -182,7 +183,7 @@ final class ApiCheck {
 			findings.add(new Finding(FindingType.NOT_COMPILED, bundle.title
 					+ (read.notCompiled.contains("") ? " has Java source files but no compiled classes"
 							: " has no compiled classes for the Java source files in " + code(read.notCompiled))
-					+ ", so the check cannot search them. Build it in Eclipse, and run the check again." + file(bundle)));
+					+ ", so the check cannot search them. Build the application, and run the check again." + file(bundle)));
 		} else if (read.places.isEmpty() && read.unreadable.isEmpty()) {
 			withoutClasses.add(bundle.name);
 		}

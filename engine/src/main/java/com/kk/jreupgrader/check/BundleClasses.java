@@ -73,10 +73,13 @@ final class BundleClasses {
 		return out;
 	}
 
-	/** Reads what an export puts into the bundle: the output of the compiler, and the jars of the project. */
-	static BundleClasses ofProject(Path project, Map<String, String> headers) {
+	/**
+	 * Reads what an export puts into the bundle: the output of the compiler, and the jars of the project. {@code tycho} is
+	 * true if Tycho builds the application.
+	 */
+	static BundleClasses ofProject(Path project, Map<String, String> headers, boolean tycho) {
 		BundleClasses out = new BundleClasses(headers);
-		out.addCompilerOutput(project);
+		out.addCompilerOutput(project, tycho);
 		out.places.getOrDefault("", Map.of()).values().stream().filter(BundleClasses::hasErrors)
 				.forEach(type -> out.withErrors.add(type.name().replace('/', '.')));
 		for (String entry : out.classPath) {
@@ -112,7 +115,25 @@ final class BundleClasses {
 				: classPath.contains(place);
 	}
 
-	private void addCompilerOutput(Path project) {
+	/** A project can have output of Eclipse and of Maven. The one that does not build the application can be old. */
+	private void addCompilerOutput(Path project, boolean tycho) {
+		if (tycho) {
+			addMavenOutput(project);
+		}
+		if (places.isEmpty()) {
+			notCompiled.clear();
+			addEclipseOutput(project);
+		}
+		if (places.isEmpty() && !tycho) {
+			addMavenOutput(project);
+		}
+		if (places.isEmpty() && unreadable.isEmpty() && contains(project, ".java")) {
+			notCompiled.clear();
+			notCompiled.add("");
+		}
+	}
+
+	private void addEclipseOutput(Path project) {
 		try {
 			Map<Path, Path> sources = ProjectReader.sourceFolders(project);
 			Set<Path> exported = exportedSources(project);
@@ -127,15 +148,9 @@ final class BundleClasses {
 						notCompiled.add(project.relativize(source).toString());
 					}
 				});
-				return;
 			}
 		} catch (IOException | RuntimeException e) {
 			unreadable(".classpath", e);
-		}
-		addMavenOutput(project);
-		if (places.isEmpty() && unreadable.isEmpty() && contains(project, ".java")) {
-			notCompiled.clear();
-			notCompiled.add("");
 		}
 	}
 

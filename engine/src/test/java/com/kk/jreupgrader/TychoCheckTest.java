@@ -3,8 +3,12 @@ package com.kk.jreupgrader;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -500,5 +504,40 @@ class TychoCheckTest extends TychoFixture {
 		TestWorkspace.write(app.resolve("pom.xml"), "<project");
 		assertEquals(1, run("check", app.toString(), "-o", reports.toString()));
 		assertHas(err.toString(), "Cannot parse " + app.resolve("pom.xml"));
+	}
+
+	/** The build with Tycho writes to target. The output of Eclipse can be older, or can have classes with errors. */
+	@Test
+	void theOutputOfMavenComesBeforeTheOutputOfEclipse() throws IOException {
+		root("4.0.13", "both", "eclipse", "empty");
+		for (String name : List.of("both", "eclipse", "empty")) {
+			Path module = bundle(name, "");
+			TestWorkspace.write(module.resolve(".classpath"), "<classpath><classpathentry kind=\"src\" path=\"src\"/>"
+					+ "<classpathentry kind=\"output\" path=\"bin\"/></classpath>");
+			TestClasses.compile(module.resolve("bin"), ApiCheckTest.JAXB.replace("Reader", "OfEclipse"));
+		}
+		Files.createDirectories(app.resolve("both/target"));
+		TestClasses.compile(app.resolve("both/target/classes"), ApiCheckTest.JAXB.replace("Reader", "OfMaven"));
+		Files.createDirectories(app.resolve("empty/target/classes"));
+		checkApplication();
+
+		Map<String, String> classes = new TreeMap<>();
+		Json.asList(json().get("findings")).stream().filter(f -> "api-gone".equals(Json.getString(f, "id")))
+				.forEach(f -> classes.put(Json.getString(f, "text").split("`")[1], Json.get(f, "uses").toString()));
+		assertEquals(Set.of("both", "eclipse", "empty"), classes.keySet());
+		assertHas(classes.get("both"), "classes=[com.x.OfMaven]");
+		assertHas(classes.get("eclipse"), "classes=[com.x.OfEclipse]");
+		assertHas(classes.get("empty"), "classes=[com.x.OfEclipse]");
+		assertEquals(List.of(), findings("not-compiled", "needs-change"));
+	}
+
+	@Test
+	void aModuleWithoutCompiledClassesIsAFinding() throws IOException {
+		root("4.0.13", "com.x.app");
+		TestWorkspace.write(bundle("com.x.app", "").resolve("src/A.java"), "class A { }");
+		checkApplication();
+
+		assertHas(findings("not-compiled", "needs-change").get(0), "has Java source files but no compiled classes, so the check"
+				+ " cannot search them. Build the application, and run the check again.");
 	}
 }

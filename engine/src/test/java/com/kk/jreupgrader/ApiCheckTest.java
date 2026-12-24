@@ -130,6 +130,18 @@ class ApiCheckTest extends ClassesFixture {
 				uses("api-gone", "blocks"));
 	}
 
+	/** A PDE application can have output of Maven from an experiment. */
+	@Test
+	void theOutputOfEclipseCountsForAPdeApplication() throws IOException {
+		Path dir = project("com.x.app", "", List.of(), JAXB);
+		Files.createDirectories(dir.resolve("target"));
+		TestClasses.compile(dir.resolve("target/classes"), JAXB.replace("Reader", "Other"));
+		check();
+
+		assertEquals(Map.of("javax.xml.bind.{JAXBContext, Unmarshaller}", List.of("com.x.Reader")),
+				uses("api-gone", "blocks"));
+	}
+
 	/** Java 21 reads the classes for Java 9 to 21 in place of the others, but only if the manifest says so. */
 	@Test
 	void theClassesOfAMultiReleaseJarForJava21Count() throws IOException {
