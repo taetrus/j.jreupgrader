@@ -21,6 +21,9 @@ import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.scan.TestJars;
@@ -301,9 +304,35 @@ class CheckTest extends CheckFixture {
 		assertHas(findings("unreadable-project", "needs-change").get(0), "launches");
 	}
 
-	/** The root of a Windows drive is a folder without a name. The root of a zip file system is the same. */
+	/** The root of a Windows drive is a folder without a name. */
 	@Test
-	void aProjectAtTheRootOfADriveIsRead() throws IOException {
+	@EnabledOnOs(OS.WINDOWS)
+	void aProjectAtTheRootOfADriveIsRead() throws Exception {
+		Path folder = tmp.resolve("drive");
+		TestWorkspace.write(folder.resolve("META-INF/MANIFEST.MF"), "Bundle-SymbolicName: com.x.root\n");
+		String drive = Stream.of("Z:", "Y:", "X:", "W:", "V:").filter(d -> !Files.exists(Path.of(d + "\\"))).findFirst()
+				.orElseThrow();
+		subst(drive, folder.toString());
+		try {
+			Path project = Files.createDirectories(ws.plugins().resolve("org.eclipse.core.resources/.projects/root"));
+			Files.write(project.resolve(".location"),
+					TestWorkspace.locationBytes(Path.of(drive + "\\").toUri().toString()));
+			check();
+		} finally {
+			subst(drive, "/D");
+		}
+		assertHas(text(), "| `com.x.root` |");
+	}
+
+	/** Makes a Windows drive from a folder, or removes it. */
+	private static void subst(String drive, String folder) throws Exception {
+		assertEquals(0, new ProcessBuilder("cmd", "/c", "subst", drive, folder).inheritIO().start().waitFor());
+	}
+
+	/** On other systems, the root of a zip file system takes the place of the drive. */
+	@Test
+	@DisabledOnOs(OS.WINDOWS)
+	void aProjectAtTheRootOfAFileSystemIsRead() throws IOException {
 		URI drive = URI.create("jar:" + tmp.resolve("drive.zip").toUri());
 		try (FileSystem zip = FileSystems.newFileSystem(drive, Map.of("create", "true"))) {
 			TestWorkspace.write(zip.getPath("/META-INF/MANIFEST.MF"), "Bundle-SymbolicName: com.x.root\n");
@@ -459,7 +488,7 @@ class CheckTest extends CheckFixture {
 	void assertIncorrectUse(String message, String... args) {
 		err.reset();
 		assertEquals(2, run(args));
-		assertHas(err.toString(), "jreupgrader: " + message + "\nUsage: ");
+		assertHas(err.toString(), "jreupgrader: " + message + System.lineSeparator() + "Usage: ");
 	}
 
 	@Test
@@ -506,7 +535,14 @@ class CheckTest extends CheckFixture {
 		Map<String, String> files = new TreeMap<>();
 		try (Stream<Path> paths = Files.walk(root)) {
 			for (Path path : (Iterable<Path>) paths::iterator) {
-				String content = Files.isDirectory(path) ? "folder" : HexFormat.of().formatHex(Files.readAllBytes(path));
+				String content;
+				if (Files.isDirectory(path)) {
+					content = "folder";
+				} else if (path.endsWith(".metadata/.lock")) {
+					content = "locked"; // on Windows, nobody can read a locked file
+				} else {
+					content = HexFormat.of().formatHex(Files.readAllBytes(path));
+				}
 				files.put(root.relativize(path).toString(), Files.getLastModifiedTime(path) + " " + content);
 			}
 		}
