@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,10 +34,19 @@ abstract class CheckFixture {
 	final ByteArrayOutputStream out = new ByteArrayOutputStream();
 	final ByteArrayOutputStream err = new ByteArrayOutputStream();
 
+	private String userHome;
+
+	/** The check looks for the local Maven repository in the home folder, and the real one is different on each computer. */
 	@BeforeEach
 	void setUp() throws IOException {
+		userHome = System.setProperty("user.home", tmp.resolve("home").toString());
 		ws = new TestWorkspace(tmp);
 		reports = tmp.resolve("reports");
+	}
+
+	@AfterEach
+	void restoreUserHome() {
+		System.setProperty("user.home", userHome);
 	}
 
 	int run(String... args) {
@@ -49,6 +59,12 @@ abstract class CheckFixture {
 		args.addAll(List.of(options));
 		assertEquals(0, run(args.toArray(String[]::new)), err.toString());
 		assertEquals("", err.toString());
+	}
+
+	void assertIncorrectUse(String message, String... args) {
+		err.reset();
+		assertEquals(2, run(args));
+		assertHas(err.toString(), "jreupgrader: " + message + System.lineSeparator() + "Usage: ");
 	}
 
 	/** The form for people, with the padding of its tables removed. */

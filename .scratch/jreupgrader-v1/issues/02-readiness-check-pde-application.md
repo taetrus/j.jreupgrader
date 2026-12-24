@@ -53,6 +53,6 @@ Decisions:
 
 Limits and work for later:
 
-- The check does not read Equinox from Maven or p2 locations. It says so in the report. No ticket had p2 sites, so ticket 03 now has them.
+- The check does not read Equinox from Maven or p2 locations. It says so in the report. No ticket had p2 sites, so ticket 03 now has them. Ticket 03 is done, and the check now reads both.
 - A report without a blocker is not a permission to upgrade. The report has a section "Not checked yet", which tickets 03 to 06 make shorter.
 - Not tested: Windows, and a workspace that is open in Eclipse. A test locks the file `.metadata/.lock` in place of Eclipse.

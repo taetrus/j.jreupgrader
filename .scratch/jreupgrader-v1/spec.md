@@ -260,6 +260,10 @@ Equinox, with small test bundles on Java 21:
 - **Methods that always fail:** `stop`, `suspend` and `resume` of `Thread` and `ThreadGroup`, and `Thread.countStackFrames`, throw `UnsupportedOperationException` on Java 21.
 - **JDK internals:** reflection into `java.lang.String` fails on Java 21 unless `--add-opens` is set.
 - **JavaScript engine:** Java 8 has one and Java 21 has none.
+- **Selected bundles of a target file:** Tycho 4.0.13 and 5.0.4 ignore the list `includeBundles`. They print a warning and use all bundles of the locations. Eclipse uses only the selected ones.
+- **Files of p2:** Eclipse and Tycho keep the metadata of p2 sites on the computer. From these files, the readiness check chose the same versions as Eclipse for one real target file. Ticket 03 has the numbers.
+- **Dependencies in a POM:** Tycho 2.7.5 ignores them in the target platform, unless `pomDependencies` says something else. Tycho 4.0.4, 4.0.13, 5.0.3 and 5.0.4 use them. This is from their classes. Tycho 3 is not tested.
+- **Target file of a parent POM:** the POM of the application can replace it. Offline builds with Tycho 4.0.13 and 5.0.4 then used only the target file of the application.
 - **Workspace and Maven can disagree:** in `p.osgi.ds`, Maven builds 17 bundles and the Eclipse workspace has 7 of them. The application has 5 product files.
 
 - **Agent SDK:** version 0.3.357 works with Claude and with the local model `openai/gpt-oss-20b`. Each model corrected one small leftover in 5 of 5 sessions. The numbers are in ticket 08.

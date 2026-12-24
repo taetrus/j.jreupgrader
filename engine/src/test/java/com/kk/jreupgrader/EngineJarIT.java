@@ -67,6 +67,21 @@ class EngineJarIT {
 		assertEquals(0, result.exitCode());
 	}
 
+	/** The JDK cannot read XZ, so the jar must contain the library for it. */
+	@Test
+	void theJarReadsCompressedMetadataOfP2() throws Exception {
+		TestWorkspace workspace = new TestWorkspace(tmp);
+		Files.write(Files.createDirectories(tmp.resolve("site")).resolve("content.xml.xz"),
+				P2TargetPlatformTest.xz(P2TargetPlatformTest.simple()));
+		TestWorkspace.write(workspace.project("com.x.target", "com.x.target").resolve("t.target"), TargetFixture.target(
+				P2TargetPlatformTest.p2Location(tmp.resolve("site").toUri().toString(), P2TargetPlatformTest.ROOT, "1.0.0")));
+		workspace.prefs("resource:/com.x.target/t.target");
+		Result result = java("-jar", "jreupgrader.jar", "check", "ws");
+		assertEquals(0, result.exitCode(), result.output());
+		String report = Files.readString(tmp.resolve("readiness-report.md"));
+		assertTrue(report.contains("- Equinox: " + P2TargetPlatformTest.OSGI), report);
+	}
+
 	/** The MIT licence of pde2tycho requires its notice in each copy, so also in this jar. */
 	@Test
 	void theJarContainsTheLicenceOfPde2tycho() throws Exception {

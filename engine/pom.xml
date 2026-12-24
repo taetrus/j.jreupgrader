@@ -19,6 +19,12 @@
 			<artifactId>pde2tycho</artifactId>
 			<version>${project.version}</version>
 		</dependency>
+		<!-- p2 keeps much of its metadata as XZ, which the JDK cannot read. -->
+		<dependency>
+			<groupId>org.tukaani</groupId>
+			<artifactId>xz</artifactId>
+			<version>1.12</version>
+		</dependency>
 		<dependency>
 			<groupId>com.kk.pde2tycho</groupId>
 			<artifactId>pde2tycho</artifactId>
@@ -62,6 +68,13 @@
 									<artifact>com.kk.pde2tycho:pde2tycho</artifact>
 									<excludes>
 										<exclude>META-INF/MANIFEST.MF</exclude>
+									</excludes>
+								</filter>
+								<!-- Only its manifest and classes for a multi-release jar, which this jar is not. -->
+								<filter>
+									<artifact>org.tukaani:xz</artifact>
+									<excludes>
+										<exclude>META-INF/**</exclude>
 									</excludes>
 								</filter>
 							</filters>

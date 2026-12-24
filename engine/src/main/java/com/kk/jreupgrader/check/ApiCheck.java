@@ -71,18 +71,28 @@ final class ApiCheck {
 		final Map<FindingType, Uses> uses = new EnumMap<>(FindingType.class);
 
 		Searched(String name, String title, Path file) {
+			this(name, title, file, headers(file));
+		}
+
+		Searched(MissingBundle bundle) {
+			this(bundle.bsn(), "", null, Map.of("Export-Package", String.join(",", bundle.packages())));
+		}
+
+		private Searched(String name, String title, Path file, Map<String, String> headers) {
 			this.name = name;
 			this.title = title;
 			this.file = file;
-			Map<String, String> read = Map.of();
-			try {
-				read = Manifests.ofBundle(file);
-			} catch (IOException e) {
-				// The scanner read this manifest a moment ago, so this occurs only if it changed after that.
-			}
-			headers = read;
+			this.headers = headers;
 			host = names("Fragment-Host").findFirst().orElse(name);
 			exports = names("Export-Package").collect(Collectors.toSet());
+		}
+
+		private static Map<String, String> headers(Path file) {
+			try {
+				return Manifests.ofBundle(file);
+			} catch (IOException e) {
+				return Map.of(); // The scanner read this manifest a moment ago, so it changed after that.
+			}
 		}
 
 		Stream<String> names(String header) {
@@ -99,6 +109,12 @@ final class ApiCheck {
 		Stream<String> mandatoryImports() {
 			return Manifests.clauses(headers.get("Import-Package")).stream()
 					.filter(c -> !"optional".equals(c.attributes().get("resolution:"))).flatMap(c -> c.names().stream());
+		}
+
+		/** A jar without a manifest becomes a bundle that exports all of its packages. */
+		boolean exports(String packageName) {
+			return exports.contains(packageName) || !headers.containsKey("Bundle-SymbolicName")
+					&& replacements.stream().anyMatch(api -> packageOf(api).equals(packageName));
 		}
 
 		boolean imports(String packageName) {
@@ -120,15 +136,19 @@ final class ApiCheck {
 
 	private final List<Finding> findings;
 	private final List<Searched> bundles = new ArrayList<>();
+
+	/** Bundles that are not on this computer. The check knows only the packages that they export. */
+	private final List<Searched> missingBundles;
 	private final Set<String> withoutClasses = new TreeSet<>();
 
-	private ApiCheck(List<Finding> findings) {
+	private ApiCheck(List<MissingBundle> missing, List<Finding> findings) {
+		this.missingBundles = missing.stream().map(Searched::new).toList();
 		this.findings = findings;
 	}
 
-	static void run(List<Bundle> workspace, List<TargetBundle> target, List<String> equinoxVersions,
-			List<Finding> findings) {
-		ApiCheck check = new ApiCheck(findings);
+	static void run(List<Bundle> workspace, List<TargetBundle> target, List<MissingBundle> missing,
+			List<String> equinoxVersions, List<Finding> findings) {
+		ApiCheck check = new ApiCheck(missing, findings);
 		for (Bundle bundle : workspace) {
 			Path project = Path.of(bundle.path());
 			Searched searched = new Searched(bundle.name(), "Bundle `" + bundle.name() + "` " + bundle.version(), project);
@@ -258,8 +278,9 @@ final class ApiCheck {
 					return;
 				}
 				List<Searched> providers = bundles.stream()
-						.filter(b -> b.replacements.contains(api) && b.exports.contains(packageOf(api))).toList();
-				Searched seen = providers.stream()
+						.filter(b -> b.replacements.contains(api) && b.exports(packageOf(api))).toList();
+				Searched seen = Stream
+						.concat(providers.stream(), missingBundles.stream().filter(b -> b.exports.contains(packageOf(api))))
 						.filter(p -> together.stream().anyMatch(b -> sees(b, packageOf(api), p))).findFirst().orElse(null);
 				boolean blocked = type == FindingType.JDK_INTERNAL_BLOCKED;
 				Uses out;
@@ -285,7 +306,11 @@ final class ApiCheck {
 						+ "` does not import the packages: " + code(uses.packages()) + ".",
 				uses));
 		provided.forEach((provider, uses) -> add(bundle, FindingType.API_PROVIDED,
-				problem + "Bundle `" + provider.name + "` provides them.", uses));
+				problem + "Bundle `" + provider.name + "` " + (missingBundles.contains(provider)
+						? "exports the packages, but it is not on this computer, so the check did not confirm that it has the"
+								+ " classes."
+						: "provides them."),
+				uses));
 		add(bundle, FindingType.API_GONE_HANDLED, problem + "The same classes catch the error for a missing API, so they"
 				+ " are probably prepared for this.", missing.get(FindingType.API_GONE_HANDLED));
 		Uses blocked = missing.get(FindingType.JDK_INTERNAL_BLOCKED);
@@ -299,7 +324,7 @@ final class ApiCheck {
 	private void missingImports(Searched bundle, Set<String> reported) {
 		Set<String> packages = bundle.mandatoryImports()
 				.filter(p -> JavaApis.isGonePackage(p) && !reported.contains(p)
-						&& bundles.stream().noneMatch(b -> b.exports.contains(p)))
+						&& Stream.concat(bundles.stream(), missingBundles.stream()).noneMatch(b -> b.exports(p)))
 				.collect(Collectors.toCollection(TreeSet::new));
 		if (!packages.isEmpty()) {
 			findings.add(new Finding(FindingType.IMPORT_GONE, bundle.title + " imports packages that Java 21 does not have,"

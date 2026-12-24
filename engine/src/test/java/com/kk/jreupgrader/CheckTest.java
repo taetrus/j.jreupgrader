@@ -196,14 +196,6 @@ class CheckTest extends CheckFixture {
 	}
 
 	@Test
-	void targetLocationsThatNeedADownloadAreReported() throws IOException {
-		targetPlatform("<location type=\"Maven\"/><location type=\"InstallableUnit\"/>");
-		check();
-
-		assertHas(findings("target-locations-not-read", "information").get(0), "2 Maven or p2 locations");
-	}
-
-	@Test
 	void bundlesThatDoNotDeclareJava21NeedAChange() throws IOException {
 		bundle("com.x.a", "Bundle-RequiredExecutionEnvironment: JavaSE-1.8\n");
 		bundle("com.x.b", "Bundle-RequiredExecutionEnvironment: JavaSE-1.8\n");
@@ -485,17 +477,11 @@ class CheckTest extends CheckFixture {
 		assertHas(text(), "- Equinox: 3.13.0\n");
 	}
 
-	void assertIncorrectUse(String message, String... args) {
-		err.reset();
-		assertEquals(2, run(args));
-		assertHas(err.toString(), "jreupgrader: " + message + System.lineSeparator() + "Usage: ");
-	}
-
 	@Test
 	void incorrectUseIsExplained() {
 		String root = ws.root.toString();
-		assertIncorrectUse("check needs one workspace", "check");
-		assertIncorrectUse("check needs one workspace", "check", root, root);
+		assertIncorrectUse("check needs one application", "check");
+		assertIncorrectUse("check needs one application", "check", root, root);
 		assertIncorrectUse("-o needs a folder", "check", root, "-o");
 		assertIncorrectUse("--eclipse-home needs a folder", "check", root, "--eclipse-home");
 		assertIncorrectUse("unknown option --force", "check", root, "--force");
@@ -587,7 +573,7 @@ class CheckTest extends CheckFixture {
 		assertEquals(notChecked.size(), section.lines().filter(line -> line.startsWith("- ")).count());
 		notChecked.forEach(item -> assertHas(section, "\n- " + item + "\n"));
 		for (String topic : List.of("JVM options that Java 21 refuses", "Start scripts",
-				"default charset", "Maven modules")) {
+				"default charset")) {
 			assertHas(section, topic);
 		}
 		assertHas(text(), "### Blocks the upgrade (0)\n\nNone found, but this version does not check everything."
@@ -630,10 +616,11 @@ class CheckTest extends CheckFixture {
 	}
 
 	@Test
-	void bundlesWithAMavenBuildAreReported() throws IOException {
+	void bundlesWithAMavenBuildThatIsNotTychoAreReported() throws IOException {
 		TestWorkspace.write(bundle("com.x.a", "").resolve("pom.xml"), "<project/>");
 		bundle("com.x.b", "");
 		check();
-		assertHas(findings("maven-build", "information").get(0), "1 of 2 bundles");
+		assertHas(text(), "- Application: PDE application\n");
+		assertHas(findings("maven-build", "information").get(0), "1 of 2 bundles have a pom.xml, but no Maven build with Tycho");
 	}
 }

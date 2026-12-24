@@ -33,6 +33,11 @@ final class EquinoxCheck {
 		}
 	}
 
+	/** The version of a bundle can be known although the bundle is not on this computer. */
+	private static String file(TargetBundle bundle) {
+		return bundle.file() == null ? "" : " File: " + bundle.file();
+	}
+
 	/** Returns the versions, the lowest first. */
 	static List<String> run(List<TargetBundle> bundles, List<Finding> findings) {
 		List<OsgiVersion> versions = new ArrayList<>();
@@ -45,13 +50,13 @@ final class EquinoxCheck {
 			if (version == null) {
 				unreadable.add(bundle.version());
 				findings.add(new Finding(FindingType.EQUINOX_VERSION_UNREADABLE,
-						"The version of Equinox is not a valid version: " + bundle.version() + " in " + bundle.file()));
+						"The version of Equinox is not a valid version: " + bundle.version() + file(bundle)));
 				continue;
 			}
 			versions.add(version);
 			if (version.compareTo(LOWEST) < 0) {
 				findings.add(new Finding(FindingType.EQUINOX_TOO_OLD, "Equinox " + bundle.version()
-						+ " is too old for an upgraded application." + LOWEST_TEXT + " File: " + bundle.file()));
+						+ " is too old for an upgraded application." + LOWEST_TEXT + file(bundle)));
 			}
 		}
 		List<String> texts = Stream.concat(versions.stream().sorted().map(OsgiVersion::text), unreadable.stream())

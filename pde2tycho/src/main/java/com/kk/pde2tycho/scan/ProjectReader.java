@@ -96,6 +96,19 @@ public final class ProjectReader {
 		}
 	}
 
+	/** The name in the .project file of Eclipse, or the name of the folder. Null for the root of a drive. */
+	public static String name(Path dir) {
+		try {
+			List<Element> names = Xml.children(Xml.parse(dir.resolve(".project")).getDocumentElement(), "name");
+			if (!names.isEmpty() && !names.get(0).getTextContent().isBlank()) {
+				return names.get(0).getTextContent().trim();
+			}
+		} catch (IOException e) {
+			// The project is not from Eclipse, or the scan reports that the file is damaged.
+		}
+		return dir.getFileName() == null ? null : dir.getFileName().toString();
+	}
+
 	/** All execution environments that a bundle declares, in one of the two forms of OSGi. */
 	static List<String> executionEnvironments(Path dir) throws IOException {
 		Map<String, String> headers = Manifests.ofFile(dir.resolve(MANIFEST));

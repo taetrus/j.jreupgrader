@@ -1,6 +1,7 @@
 package com.kk.pde2tycho.xml;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
@@ -31,6 +33,15 @@ public final class Xml {
 
 	/** Parses a workspace file. DOCTYPEs are refused: none of the PDE formats use one. */
 	public static Document parse(Path file) throws IOException {
+		return parse(new InputSource(file.toFile().toURI().toASCIIString()), file.toString());
+	}
+
+	/** Parses the text of one element, e.g. from {@link #toString(Element)}. */
+	public static Element parse(String element) throws IOException {
+		return parse(new InputSource(new StringReader(element)), "an XML element").getDocumentElement();
+	}
+
+	private static Document parse(InputSource source, String name) throws IOException {
 		try {
 			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
 			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -38,9 +49,9 @@ public final class Xml {
 			DocumentBuilder builder = factory.newDocumentBuilder();
 			// The default handler also prints each error to System.err.
 			builder.setErrorHandler(new DefaultHandler());
-			return builder.parse(file.toFile());
+			return builder.parse(source);
 		} catch (ParserConfigurationException | SAXException e) {
-			throw new IOException("Cannot parse " + file + ": " + e.getMessage(), e);
+			throw new IOException("Cannot parse " + name + ": " + e.getMessage(), e);
 		}
 	}
 

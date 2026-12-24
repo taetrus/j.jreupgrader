@@ -28,3 +28,4 @@ These parts changed for this repository:
 - `scan` reads manifests with the rules of Equinox. Before, it refused some manifests that Eclipse accepts, for example with a line longer than 512 bytes.
 - `scan` finds a target file with a space in its name. It has new warnings for a plug-in project without a usable manifest and for linked folders of Eclipse. It also warns about target files and target locations without bundles.
 - The engine gets more information from a scan than `migration.json` has. Examples are the product files and the list of what the scan could not read.
+- The engine can also scan the modules of a Maven build, with or without a workspace. The commands of `pde2tycho` do not do this.

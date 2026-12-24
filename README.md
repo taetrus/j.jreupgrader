@@ -2,7 +2,7 @@
 
 This tool moves Java 8 OSGi applications with Swing user interfaces to Java 21. It is for applications that developers build with Eclipse PDE or with Maven Tycho.
 
-The tool is not complete. The engine has one command, the readiness check for PDE applications. The plan is in `.scratch/jreupgrader-v1/spec.md`.
+The tool is not complete. The engine has one command, the readiness check for PDE applications and Tycho applications. The plan is in `.scratch/jreupgrader-v1/spec.md`.
 
 | Folder | Contents |
 |---|---|
@@ -31,17 +31,23 @@ java -jar engine/target/jreupgrader.jar --help
 | Exit code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Failure, for example the folder is not an Eclipse workspace |
+| 1 | Failure, for example the folder is not an Eclipse workspace and not a Tycho application |
 | 2 | Incorrect use, for example no command |
 
 ## Readiness check
 
 The readiness check lists what blocks the upgrade of an application to Java 21. It changes nothing in the application and does not start it. You can run it while Eclipse is open and with uncommitted changes. The projects do not have to be in git. The check does not use the network.
 
-Give the check the Eclipse workspace of the application:
+For a PDE application, give the check the Eclipse workspace:
 
 ```sh
 java -jar engine/target/jreupgrader.jar check <workspace> -o <folder>
+```
+
+For a Tycho application, give the check the root folder of the Maven build. The workspace is optional:
+
+```sh
+java -jar engine/target/jreupgrader.jar check <root folder> --workspace <workspace> -o <folder>
 ```
 
 The check writes two files to the folder. Both have the same findings:
@@ -49,17 +55,19 @@ The check writes two files to the folder. Both have the same findings:
 - `readiness-report.md` is for people.
 - `readiness-report.json` is for programs.
 
-Without `-o`, the files go to the current folder. The folder cannot be in the workspace or in a project of the application. The reports contain names and paths of the application, so read them before you share them.
+Without `-o`, the files go to the current folder. The folder cannot be in the workspace, in the Maven build or in a project of the application. The reports contain names and paths of the application, so read them before you share them.
 
 If the target platform uses `${eclipse_home}`, add `--eclipse-home <folder>` with the folder of the Eclipse installation that contains `plugins`. On macOS, this is `Eclipse.app/Contents/Eclipse`.
 
 The report has these parts:
 
-- The version of Equinox in the target platform or in the workspace.
+- The kind of application: PDE application or Tycho application.
+- For a Tycho application, the version of Tycho, and if it is known to build for Java 21. Tycho 4.0.13 and 5.0.4 did this in our tests.
+- The version of Equinox in the target platform or in the application.
 - What this version does not check yet.
 - What the check cannot find. Only a test of the application on Java 21 can find these problems.
 - The findings.
-- The bundles in the workspace, with their versions and the execution environments that they declare.
+- The bundles of the application, with their versions and the execution environments that they declare.
 - The ways to start the application: launch configurations, launch groups and product files.
 - The projects that are not bundles.
 
@@ -78,33 +86,64 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `jdk-internal-blocked` | A bundle uses internal JDK classes that Java 21 has but blocks. The finding gives the `--add-exports` options that permit the access. |
 | `needs-change` | `security-manager-set` | A bundle sets a security manager. Java 21 refuses this without the option `-Djava.security.manager=allow`. |
 | `needs-change` | `equinox-too-old-for-security-manager` | A bundle sets a security manager, but Equinox is older than 3.16.300. Such an Equinox does not start with the option `-Djava.security.manager=allow`. Update Equinox before you add the option. |
-| `needs-change` | `not-compiled` | A bundle in the workspace has Java source files but no compiled classes. |
+| `needs-change` | `not-compiled` | A bundle of the application has Java source files but no compiled classes. |
 | `needs-change` | `unreadable-classes` | The check could not read a class or a jar in a bundle. |
 | `needs-change` | `equinox-not-found` | The check found no Equinox, so it cannot say if Equinox is new enough. |
+| `needs-change` | `tycho-not-found` | The check did not find the version of Tycho in the Maven build, or in one of its modules. |
 | `needs-change` | `equinox-several-versions` | There is more than one version of Equinox. |
 | `needs-change` | `equinox-version-unreadable` | The version of Equinox is not a valid version. |
 | `needs-change` | `execution-environment` | Bundles do not declare `JavaSE-21`, or they also declare other environments. |
-| `needs-change` | `unreadable-project` | The check could not read a project or a part of it, for example a linked folder of Eclipse. |
-| `needs-change` | `unreadable-target-platform` | There is no active target platform file, or the check could not read a part of the target platform. |
+| `needs-change` | `unreadable-project` | The check could not read a project or a part of it, for example a linked folder of Eclipse. It can also be a module that has no manifest before the build, or a damaged settings file of Maven. |
+| `needs-change` | `unreadable-target-platform` | There is no target platform file, or the check could not read a part of the target platform. The workspace of a Tycho application can also use a different target file than the Maven build. |
 | `needs-change` | `unreadable-start-file` | The check could not read a launch configuration or a product file. |
+| `needs-change` | `other-folder-in-workspace` | A project of the Maven modules is also in the workspace, but in a different folder. The check reads only the folder of the module. |
+| `information` | `only-in-maven` | Bundles or other projects are in the Maven modules, but not in the workspace. |
+| `information` | `only-in-workspace` | Bundles or other projects are in the workspace, but not in the Maven modules. The check does not search them. |
+| `information` | `tycho-not-tested` | We did not test if this version of Tycho builds for Java 21. |
 | `information` | `api-provided` | A bundle uses classes that Java 21 does not have, but another bundle provides them. |
 | `information` | `api-gone-handled` | A class uses an API that Java 21 does not have, and also catches the error for a missing API. Logback 1.2 does this. |
 | `information` | `script-engine-unknown` | A bundle uses script engines, but the check found no name of the JavaScript engine in the same class. |
 | `information` | `security-manager-used` | Bundles use `SecurityManager` in a way that still works on Java 21. This is also for Equinox itself, which sets a security manager only if the application asks for it. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
-| `information` | `target-locations-not-read` | The target platform has Maven or p2 locations. |
-| `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. |
-| `information` | `maven-build` | Bundles have a `pom.xml`, so this can be a Tycho application. |
+| `information` | `target-bundles-missing` | Bundles of the target platform are not on this computer, so the check did not search them. |
+| `information` | `target-locations-not-read` | The build can take each bundle of a p2 site. The check reads only Equinox from there, and what Equinox needs. |
+| `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
+| `information` | `maven-build` | Bundles have a `pom.xml`, but no build with Tycho has them as modules. The finding is also for modules that are only in a Maven profile, and for profiles that the check does not read. It can also be for a workspace with more than one Maven build. |
+
+### Tycho applications
+
+The Maven modules decide which bundles belong to a Tycho application. The check follows the modules in each `pom.xml`, also modules in modules. It can also read modules without a `pom.xml`, if the build uses the pomless extension of Tycho.
+
+If you also give the workspace, the report shows the differences between the modules and the workspace. You can also give only the workspace. The check then looks for the Maven build in the folders of the projects and in the folders above them. It also looks in the folders of the parent POMs. If a build with Tycho has one of the projects as a module, the application is a Tycho application.
+
+Of the Maven profiles, the check reads only those that are active by default. If a different profile has modules, the check also reads the modules. If it has other settings that can change the result, the finding `maven-build` names the profile.
+
+### Target platform
+
+The check reads the target file that the application uses. For a PDE application, this is the active target platform of the workspace. For a Tycho application, these are the target files in the configuration of Tycho. The check also reads the dependencies and the p2 repositories in the POMs. It uses the dependencies only if the version of Tycho does. Tycho 2.7.5 does not use them without the option `pomDependencies`.
+
+A target platform can get its bundles from Maven or from a p2 site. The check does not download them. It uses the files that Maven, Tycho and Eclipse keep on this computer:
+
+| Files | Folder |
+|---|---|
+| Bundles and POMs from Maven | The local Maven repository |
+| Bundles and metadata that Tycho keeps from p2 sites | `p2` and `.cache/tycho` in the local Maven repository |
+| Bundles and metadata that Eclipse keeps from p2 sites | `.metadata/.plugins/org.eclipse.pde.core` in the workspace, and `.p2/pool` in your home folder |
+| A p2 site in a local folder | The folder in the target file |
+
+Build the application before you run the check, so that these files are there. If a file is missing, the report says which one.
+
+The check finds the local Maven repository in `.mvn/maven.config` or in `.m2/settings.xml` in your home folder. The default is `.m2/repository`. To use a different one, add `--maven-repository <folder>`.
 
 ### Search for missing APIs
 
-The check searches the compiled classes of the bundles in the workspace and in the target platform. It also searches the jars inside the bundles. It reads the classes as data and does not load them.
+The check searches the compiled classes of the bundles in the application and in the target platform. It also searches the jars inside the bundles. It reads the classes as data and does not load them.
 
 - For a project, the check reads what an export puts into the bundle. This is the compiler output of the source folders in `build.properties`, and the jars in `bin.includes` and `Bundle-ClassPath`. If there is no output of Eclipse, the check reads `target/classes`. Build the application before you run the check.
 - The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
 - For a multi-release jar, the check reads the classes that Java 21 uses.
 - For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. The text form shows at most 5 classes for each package. The JSON file has all of them in `uses`.
-- A target platform can have Maven or p2 locations, which the check does not read. A bundle from there can provide an API that the report shows as missing.
+- A bundle of the target platform can be missing on this computer. If p2 metadata gives its packages, the check uses them. If not, such a bundle can provide an API that the report shows as missing.
 
 The list of missing APIs is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-apis.txt`. The tool `engine/tools/ApiList.java` makes it from Java 8 and Java 21 runtimes for macOS, Windows and Linux. The comment in the tool shows how to run it.
 
@@ -114,9 +153,11 @@ If the check cannot read something, it continues and adds a finding. The report 
 
 This version has these limits:
 
-- It reads only the workspace, not Maven modules. For each workspace, the report says "PDE application".
-- It does not read bundles from Maven or p2 locations of the target platform.
-- It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It adds a finding for both.
+- It does not run Maven or p2. It calculates which bundles they choose, so the version of a bundle can be different.
+- It does not read the options of the Maven command, or the profiles in the Maven settings.
+- It does not read the filters in the target platform configuration of Tycho. It adds a finding.
+- It does not read the mirrors in the Maven settings. If Maven uses a mirror for a p2 site, the check can fail to find the metadata of the site. The report then says so.
+- It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It also does not read a target platform file that another one refers to. It adds a finding for each of these.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
 - It does not list start scripts.
 - It does not search for JVM options that Java 21 refuses, or for code that can behave differently.
@@ -172,13 +213,18 @@ After a change to the readiness check, run it on real bundles:
 java engine/tools/CheckRealBundles.java <folder> --works <folder>
 ```
 
-A folder is an Eclipse workspace, or it contains bundles. You can give several folders in each position. After `--works`, give applications that already work on Java 21, for example an Eclipse installation. A blocker there is a false alarm. The tool also compares the list of APIs with your JDK, and runs the check on damaged files. The exit code is 1 if it finds a problem.
+A folder is an Eclipse workspace, the root folder of a Tycho application, or it contains bundles. You can give several folders in each position. After `--works`, give applications that already work on Java 21, for example an Eclipse installation. A blocker there is a false alarm. The tool also compares the list of APIs with your JDK, and runs the check on damaged files. The exit code is 1 if it finds a problem.
 
 ## Tested and not tested
 
 - Tested on macOS with JDK 21.0.13.1.
-- The readiness check: tested on clones of one PDE application and one Tycho application. It was not tested while Eclipse was open. A test locks the file `.metadata/.lock` in place of Eclipse.
-- The search for missing APIs: tested on the compiled classes of both applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
+- The readiness check: tested on clones of one PDE application and two Tycho applications, one with Tycho 4.0.13 and one with Tycho 5.0.4. It was not tested while Eclipse was open. A test locks the file `.metadata/.lock` in place of Eclipse.
+- Target platforms with p2 locations: tested with one real target file with 5 p2 locations, and with the files that Eclipse kept for it. The check chose the same 318 bundles as Eclipse, with the same versions. It leaves out bundles that contain only source code. It also chose 10 bundles for macOS, because Eclipse made its list on Windows.
+- Metadata that Tycho keeps from p2 sites: tested with the metadata of 3 Eclipse releases in a real local Maven repository. The application was a small one.
+- The pomless extension, p2 repositories in a POM, profiles, and a target file from a different build: tested only with small applications.
+- The default of `pomDependencies`: read from the classes of Tycho 2.7.5, 4.0.4, 4.0.13, 5.0.3 and 5.0.4. Tycho 3 is not tested.
+- The `subprojects` of Maven 4: tested only with a small application, and not with Maven 4.
+- The search for missing APIs: tested on the compiled classes of the three applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.

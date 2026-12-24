@@ -29,8 +29,9 @@ import java.util.zip.ZipOutputStream;
  * java engine/tools/CheckRealBundles.java [&lt;folder&gt;...] [--works &lt;folder&gt;...]
  * </pre>
  *
- * A folder is an Eclipse workspace, or a folder with bundles, for example an Eclipse installation. The folders after
- * --works have applications that already work on Java 21, so a blocker there is a false alarm.
+ * A folder is an Eclipse workspace, the root folder of a Tycho application, or a folder with bundles, for example an
+ * Eclipse installation. The folders after --works have applications that already work on Java 21, so a blocker there is a
+ * false alarm.
  *
  * <p>The tool also compares the list of APIs with the JDK that runs it, and runs the check on damaged files. The reports
  * are in engine/target/real-bundles. The exit code is 1 if there is a false alarm, a wrong entry in the list, a check
@@ -79,13 +80,13 @@ public class CheckRealBundles {
 
 	private static Result realBundles(Path folder, Path out, boolean works) throws Exception {
 		Map<Path, String> before = snapshot(folder);
-		Path workspace = folder;
-		if (!Files.isDirectory(folder.resolve(".metadata"))) {
-			workspace = out.resolve("ws");
-			targetPlatform(workspace, folder);
+		Path application = folder;
+		if (!Files.isDirectory(folder.resolve(".metadata")) && !Files.isRegularFile(folder.resolve("pom.xml"))) {
+			application = out.resolve("ws");
+			targetPlatform(application, folder);
 		}
 		List<String> problems = new ArrayList<>();
-		String summary = check(workspace, out, problems);
+		String summary = check(application, out, problems);
 		if (!snapshot(folder).equals(before)) {
 			problems.add("Files changed during the check.");
 		}
@@ -96,11 +97,11 @@ public class CheckRealBundles {
 	}
 
 	/** Runs the command and returns its summary. */
-	private static String check(Path workspace, Path out, List<String> problems) throws Exception {
+	private static String check(Path application, Path out, List<String> problems) throws Exception {
 		Files.createDirectories(out);
 		Path log = out.resolve("log.txt");
 		Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar",
-				JAR.toString(), "check", workspace.toString(), "-o", out.toString()).redirectErrorStream(true)
+				JAR.toString(), "check", application.toString(), "-o", out.toString()).redirectErrorStream(true)
 						.redirectOutput(log.toFile()).start();
 		if (!process.waitFor(2, TimeUnit.MINUTES)) {
 			process.destroyForcibly().waitFor();

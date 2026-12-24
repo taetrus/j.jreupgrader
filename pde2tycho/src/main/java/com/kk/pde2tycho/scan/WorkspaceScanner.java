@@ -14,6 +14,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,6 +24,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -49,6 +51,9 @@ public final class WorkspaceScanner {
 	/** Progress is reported after every this many target jars (a Profile location can hold hundreds). */
 	private static final int PROGRESS_EVERY = 25;
 
+	/** The PDE preferences that name the active target file. */
+	private static final String TARGET_PREFERENCES = "org.eclipse.core.runtime/.settings/org.eclipse.pde.core.prefs";
+
 	private static final String EMPTY_TARGET_ADVICE = "; the generated target platform starts empty. To fill it, add a Maven"
 			+ " or p2 (InstallableUnit) location to target.locations in migration.json, or rescan with a real .target";
 
@@ -69,14 +74,34 @@ public final class WorkspaceScanner {
 		return read(workspace).inventory();
 	}
 
+	public static boolean isWorkspace(Path folder) {
+		return Files.isDirectory(folder.resolve(".metadata/.plugins"));
+	}
+
 	public WorkspaceContents read(Path workspace) throws IOException {
-		Path plugins = workspace.resolve(".metadata/.plugins");
-		if (!Files.isDirectory(plugins)) {
+		return read(workspace, List.of(), null);
+	}
+
+	/**
+	 * Reads the modules of a Maven build, and the other projects of the workspace that a developer uses with it.
+	 *
+	 * @param workspace   can be null
+	 * @param targetFiles the target files that the Maven build uses, in place of the active one of the workspace
+	 */
+	public WorkspaceContents readModules(List<Path> modules, List<Path> targetFiles, Path workspace) throws IOException {
+		return read(workspace, modules, targetFiles);
+	}
+
+	private WorkspaceContents read(Path workspace, List<Path> modules, List<Path> targetFiles) throws IOException {
+		if (workspace != null && !isWorkspace(workspace)) {
 			throw new IOException(workspace + " is not an Eclipse workspace (no .metadata/.plugins)");
 		}
+		Path plugins = workspace == null ? null : workspace.resolve(".metadata/.plugins");
 		ScanLog log = new ScanLog();
 		List<String> warnings = log.warnings;
-		Map<String, Path> locations = projectLocations(workspace, plugins, log);
+		Map<String, Path> locations = workspace == null ? new TreeMap<>() : projectLocations(workspace, plugins, log);
+		List<Path> workspaceFolders = List.copyOf(locations.values());
+		addModules(modules, locations);
 		for (Path extra : extraProjects) {
 			Path dir = extra.toAbsolutePath().normalize();
 			String name = dir.getFileName().toString();
@@ -89,16 +114,37 @@ public final class WorkspaceScanner {
 		}
 		List<Project> projects = deselectIncompleteFeatures(readProjects(locations, log), warnings);
 		String groupId = groupId(projects);
-		List<TargetBundle> targetBundles = new ArrayList<>();
-		Target target = readActiveTarget(workspace, plugins, locations, targetBundles, log);
-		List<StartFile> startFiles = readStartFiles(plugins, locations, log);
+		TargetBundles targetBundles = new TargetBundles();
+		TargetReader.Variables variables = variables(workspace, locations);
+		Target target = targetFiles == null ? readActiveTarget(plugins, locations, variables, targetBundles, log)
+				: readTargets(targetFiles, variables, targetBundles, log);
+		if (targetFiles != null && workspace != null) {
+			compareActiveTarget(plugins, locations, targetFiles, log);
+		}
+		List<StartFile> startFiles = readStartFiles(plugins, locations, new HashSet<>(modules), log);
 		List<Launch> launches = readLaunches(startFiles, plugins, groupId, log);
-		return new WorkspaceContents(new Inventory(workspace.toString(), groupId, "1.0.0-SNAPSHOT", TYCHO_VERSION,
-				DEFAULT_ENVIRONMENTS, projects, target, launches, warnings), List.copyOf(locations.values()),
-				executionEnvironments(projects, locations), targetBundles, startFiles, log.unread);
+		return new WorkspaceContents(new Inventory(workspace == null ? null : workspace.toString(), groupId,
+				"1.0.0-SNAPSHOT", TYCHO_VERSION, DEFAULT_ENVIRONMENTS, projects, target, launches, warnings),
+				List.copyOf(locations.values()), workspaceFolders,
+				executionEnvironments(projects, locations), targetBundles.found, targetBundles.selected,
+				text -> TargetReader.substitute(text, variables), startFiles, log.unread);
 	}
 
 	// ---- projects ------------------------------------------------------------
+
+	/** A module has the name that Eclipse has for it, or the name of its folder. A name that is not free becomes the path. */
+	private static void addModules(List<Path> modules, Map<String, Path> locations) throws IOException {
+		Set<Path> known = new HashSet<>();
+		for (Path folder : locations.values()) {
+			known.add(folder.toRealPath());
+		}
+		for (Path module : modules) {
+			if (known.add(module.toRealPath())) {
+				String name = ProjectReader.name(module);
+				locations.put(name == null || locations.containsKey(name) ? module.toString() : name, module);
+			}
+		}
+	}
 
 	private static Map<String, Path> projectLocations(Path workspace, Path plugins, ScanLog log) {
 		Map<String, Path> result = new TreeMap<>();
@@ -218,11 +264,17 @@ public final class WorkspaceScanner {
 
 	// ---- target --------------------------------------------------------------
 
-	private Target readActiveTarget(Path workspace, Path plugins, Map<String, Path> locations,
-			List<TargetBundle> bundles, ScanLog log) {
-		Path prefs = plugins.resolve("org.eclipse.core.runtime/.settings/org.eclipse.pde.core.prefs");
+	/** The bundles in the folders of target files. */
+	private static final class TargetBundles {
+
+		final List<TargetBundle> found = new ArrayList<>();
+		Predicate<TargetBundle> selected = bundle -> true;
+	}
+
+	private Target readActiveTarget(Path plugins, Map<String, Path> locations, TargetReader.Variables variables,
+			TargetBundles bundles, ScanLog log) {
+		Path prefs = plugins.resolve(TARGET_PREFERENCES);
 		Path file = null;
-		TargetReader.Content content;
 		try {
 			String handle = activeTargetHandle(prefs);
 			file = resolveHandle(handle, plugins, locations);
@@ -231,13 +283,57 @@ public final class WorkspaceScanner {
 						"No active target file found (workspace_target_handle=" + handle + ")", EMPTY_TARGET_ADVICE);
 				return new Target(null, List.of(), List.of(), List.of());
 			}
-			content = TargetReader.read(file, variables(workspace, locations), log);
+			TargetReader.Content content = TargetReader.read(file, variables, log);
+			Target target = readTarget(file, content, bundles.found, log);
+			bundles.selected = content::selects;
+			bundles.found.removeIf(bundle -> !content.selects(bundle));
+			return target;
 		} catch (IOException | RuntimeException e) {
 			// e.g. a malformed handle, a target file that is not XML, or a folder without read access
 			log.unread(Unread.Kind.TARGET_PLATFORM, "Active target platform skipped: cannot read "
 					+ (file == null ? prefs : file) + " (" + ScanLog.reason(e) + ")", EMPTY_TARGET_ADVICE);
 			return new Target(file == null ? null : file.toString(), List.of(), List.of(), List.of());
 		}
+	}
+
+	/**
+	 * The target platform of a Maven build is the sum of its target files. Tycho 4.0.13 and 5.0.4 ignore which bundles they
+	 * select. Other versions are not tested.
+	 */
+	private Target readTargets(List<Path> files, TargetReader.Variables variables, TargetBundles bundles, ScanLog log) {
+		List<Target> targets = new ArrayList<>();
+		for (Path file : files) {
+			try {
+				targets.add(readTarget(file, TargetReader.read(file, variables, log), bundles.found, log));
+			} catch (IOException | RuntimeException e) {
+				log.unread(Unread.Kind.TARGET_PLATFORM, "Cannot read the target file " + file + " (" + ScanLog.reason(e) + ")");
+			}
+		}
+		return new Target(null, targets.stream().flatMap(t -> t.locations().stream()).toList(),
+				targets.stream().flatMap(t -> t.resolved().stream()).toList(),
+				targets.stream().flatMap(t -> t.vendor().stream()).toList());
+	}
+
+	private static void compareActiveTarget(Path plugins, Map<String, Path> locations, List<Path> targetFiles, ScanLog log) {
+		try {
+			Path active = resolveHandle(activeTargetHandle(plugins.resolve(TARGET_PREFERENCES)), plugins, locations);
+			if (active == null || !Files.isRegularFile(active)) {
+				return;
+			}
+			for (Path file : targetFiles) {
+				if (Files.isSameFile(active, file)) {
+					return;
+				}
+			}
+			log.unread(Unread.Kind.TARGET_PLATFORM, "The workspace uses the target file " + active
+					+ ", which is not read, because the Maven build does not use it");
+		} catch (IOException | RuntimeException e) {
+			log.unread(Unread.Kind.TARGET_PLATFORM,
+					"Cannot find the active target file of the workspace (" + ScanLog.reason(e) + ")");
+		}
+	}
+
+	private Target readTarget(Path file, TargetReader.Content content, List<TargetBundle> bundles, ScanLog log) {
 		for (Path unpacked : content.unpacked()) {
 			try {
 				Map<String, String> headers = Manifests.ofBundle(unpacked);
@@ -296,7 +392,6 @@ public final class WorkspaceScanner {
 					gav.isPresent() ? null : reason);
 			(gav.isPresent() ? resolved : vendor).add(entry);
 		}
-		bundles.removeIf(bundle -> !content.selects(bundle));
 		return new Target(file.toString(), content.locations(), resolved, vendor);
 	}
 
@@ -341,7 +436,8 @@ public final class WorkspaceScanner {
 	private TargetReader.Variables variables(Path workspace, Map<String, Path> locations) {
 		return (name, arg) -> switch (name) {
 			case "eclipse_home" -> eclipseHome == null ? null : eclipseHome.toString();
-			case "workspace_loc" -> arg == null ? workspace.toString() : resourcePath(arg, locations);
+			case "workspace_loc" -> arg != null ? resourcePath(arg, locations)
+					: workspace == null ? null : workspace.toString();
 			case "project_loc" -> arg == null ? null : resourcePath(arg, locations);
 			case "env_var" -> arg == null ? null : System.getenv(arg);
 			case "system_property" -> arg == null ? null : System.getProperty(arg);
@@ -351,12 +447,14 @@ public final class WorkspaceScanner {
 
 	// ---- launches ------------------------------------------------------------
 
-	private static List<StartFile> readStartFiles(Path plugins, Map<String, Path> locations, ScanLog log)
+	private static List<StartFile> readStartFiles(Path plugins, Map<String, Path> locations, Set<Path> modules, ScanLog log)
 			throws IOException {
 		Set<Path> files = new TreeSet<>();
-		collectStartFiles(plugins.resolve("org.eclipse.debug.core/.launches"), files, log);
+		if (plugins != null) {
+			collectStartFiles(plugins.resolve("org.eclipse.debug.core/.launches"), modules, files, log);
+		}
 		for (Path project : locations.values()) {
-			collectStartFiles(project, files, log);
+			collectStartFiles(project, modules, files, log);
 		}
 		List<StartFile> startFiles = new ArrayList<>();
 		for (Path file : files) {
@@ -416,6 +514,9 @@ public final class WorkspaceScanner {
 				launch = launch.withSelection(false,
 						launch.productId() != null ? launch.productId() : groupId + ".product");
 				launches.add(launch);
+				if (plugins == null) {
+					continue;
+				}
 				try {
 					checkConfigIni(launch,
 							plugins.resolve("org.eclipse.pde.core").resolve(launch.name()).resolve("config.ini"), warnings);
@@ -437,8 +538,8 @@ public final class WorkspaceScanner {
 		return launches;
 	}
 
-	/** Launch and product files at any depth, but not the copies in build output. */
-	private static void collectStartFiles(Path root, Set<Path> out, ScanLog log) throws IOException {
+	/** Launch and product files at any depth, but not the copies in build output. A module can have no pom.xml. */
+	private static void collectStartFiles(Path root, Set<Path> modules, Set<Path> out, ScanLog log) throws IOException {
 		if (!Files.isDirectory(root)) {
 			return;
 		}
@@ -452,7 +553,8 @@ public final class WorkspaceScanner {
 				}
 				String name = dir.getFileName().toString();
 				boolean skip = output.contains(dir) || name.equals(".git") || name.equals(".metadata")
-						|| name.equals("target") && Files.isRegularFile(dir.resolveSibling("pom.xml"));
+						|| name.equals("target") && (modules.contains(dir.getParent())
+								|| Files.isRegularFile(dir.resolveSibling("pom.xml")));
 				return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
 			}
 

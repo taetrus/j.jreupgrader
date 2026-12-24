@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.model.Kind;
@@ -18,15 +19,14 @@ import com.kk.pde2tycho.model.Project;
  *
  * @param projectFolders the folder of each project of the application, also if the check could not read it
  */
-public record ReadinessReport(Path workspace, List<Path> projectFolders, List<String> equinoxVersions,
+public record ReadinessReport(ApplicationSource source, List<Path> projectFolders, List<String> equinoxVersions,
 		List<Bundle> bundles, List<Project> otherProjects, List<WayToStart> waysToStart, List<Finding> findings) {
 
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
 			"JVM options that Java 21 refuses, in launch configurations, product files and scripts.",
 			"Start scripts. They are not in the list of ways to start.",
-			"Code that can behave differently on Java 21, because of the default charset, locale formats or the source encoding.",
-			"Maven modules, and bundles from Maven or p2 locations of the target platform.");
+			"Code that can behave differently on Java 21, because of the default charset, locale formats or the source encoding.");
 
 	private static final List<String> CANNOT_FIND = List.of("Classes that the code loads by name, for example with `Class.forName`.",
 			"Access to JDK internals through reflection, for example `setAccessible`. Java 21 refuses most of it.",
@@ -34,10 +34,20 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 			"Internal classes that only the Java 8 of one vendor has. The list of APIs comes from OpenJDK.",
 			"Classes that are not in the Java 8 runtime, for example those in `tools.jar`.",
 			"Wrong versions of the packages that bundles import and export. The check compares only the names.",
+			"Problems in another version of a target platform bundle. The check calculates which versions Maven and p2 choose, but"
+					+ " it does not run them.",
+			"Settings of a Maven build that do not come from its files, for example profiles in `settings.xml` or options of the"
+					+ " command. They can change the bundles.",
 			"Problems in source files that changed after the last build. The check reads the compiled classes.",
 			"Problems in code that is not Java, for example in scripts and native libraries.");
 
 	private static final int MOST_CLASSES = 5;
+
+	/** The folders that belong to the application or the workspace. The check must not write there. */
+	public List<Path> readFolders() {
+		return Stream.of(source.mavenBuilds().stream(), Stream.ofNullable(source.workspace()),
+				projectFolders.stream()).flatMap(f -> f).toList();
+	}
 
 	public long count(Severity severity) {
 		return findings.stream().filter(f -> f.severity() == severity).count();
@@ -45,8 +55,15 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 
 	public String toMarkdown() {
 		StringBuilder out = new StringBuilder("# Readiness report\n\n");
-		out.append("- Application: PDE application\n");
-		out.append("- Workspace: ").append(code(workspace.toString())).append('\n');
+		out.append("- Application: ").append(source.isTycho() ? "Tycho application\n" : "PDE application\n");
+		source.mavenBuilds().forEach(b -> out.append("- Maven build: ").append(code(b.toString())).append('\n'));
+		out.append("- Workspace: ")
+				.append(source.workspace() == null ? "not given" : code(source.workspace().toString())).append('\n');
+		if (source.isTycho()) {
+			out.append("- Tycho: ").append(source.tychoVersions().isEmpty() ? "version not found"
+					: source.tychoVersions().stream().map(TychoBuild::describe).collect(Collectors.joining(", ")))
+					.append('\n');
+		}
 		out.append("- Equinox: ").append(equinoxVersions.isEmpty() ? "not found" : String.join(", ", equinoxVersions))
 				.append('\n');
 		out.append("\n## Not checked yet\n\nThis version of the check does not cover these points:\n\n");
@@ -64,8 +81,8 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 			findings.stream().filter(f -> f.severity() == severity)
 					.forEach(f -> {
 						out.append("- ").append(f.text()).append('\n');
-						f.uses().forEach(use -> out.append("  - ").append(code(use.name())).append(" in ")
-								.append(classes(use.classes())).append('\n'));
+						f.uses().forEach(use -> out.append("  - ").append(code(use.name()))
+								.append(use.classes().isEmpty() ? "" : " in " + classes(use.classes())).append('\n'));
 					});
 		}
 		out.append("\n## Bundles (").append(bundles.size()).append(")\n\n");
@@ -84,8 +101,10 @@ public record ReadinessReport(Path workspace, List<Path> projectFolders, List<St
 
 	public String toJson() {
 		Map<String, Object> root = new LinkedHashMap<>();
-		root.put("applicationType", "pde");
-		root.put("workspace", workspace.toString());
+		root.put("applicationType", source.isTycho() ? "tycho" : "pde");
+		root.put("mavenBuilds", source.mavenBuilds().stream().map(Path::toString).toList());
+		root.put("workspace", source.workspace() == null ? null : source.workspace().toString());
+		root.put("tychoVersions", source.tychoVersions());
 		root.put("equinoxVersions", equinoxVersions);
 		root.put("notCheckedYet", NOT_CHECKED_YET);
 		root.put("cannotFind", CANNOT_FIND);

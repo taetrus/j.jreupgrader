@@ -11,24 +11,22 @@ import java.util.List;
 import com.kk.jreupgrader.check.ReadinessCheck;
 import com.kk.jreupgrader.check.ReadinessReport;
 import com.kk.jreupgrader.check.Severity;
+import com.kk.jreupgrader.check.UsageException;
 
 /** Command line of the engine. Exit codes: 0 success, 1 failure, 2 incorrect use. */
 public final class Main {
 
 	static final String USAGE = String.join("\n", "Usage: java -jar jreupgrader.jar <command>", "",
-			"  check <workspace> [-o <folder>] [--eclipse-home <folder>]",
-			"      Lists what blocks the upgrade of the application in an Eclipse workspace to Java 21.",
-			"      Changes nothing in the application. Writes readiness-report.md and readiness-report.json",
-			"      to the folder of -o, or to the current folder. --eclipse-home is the Eclipse installation,",
-			"      for a target platform that uses ${eclipse_home}.",
+			"  check <application> [-o <folder>] [--workspace <folder>] [--eclipse-home <folder>]",
+			"        [--maven-repository <folder>]",
+			"      Lists what blocks the upgrade of an application to Java 21. The application is an Eclipse",
+			"      workspace, or the root folder of a Maven build with Tycho. Changes nothing in the application.",
+			"      Writes readiness-report.md and readiness-report.json to the folder of -o, or to the current",
+			"      folder.",
+			"      --workspace is the Eclipse workspace of a Tycho application, to compare the two.",
+			"      --eclipse-home is the Eclipse installation, for a target platform that uses ${eclipse_home}.",
+			"      --maven-repository is the local Maven repository, if it is not the one in the Maven settings.",
 			"  --help");
-
-	/** The command line is not correct. */
-	private static final class UsageException extends Exception {
-		UsageException(String message) {
-			super(message);
-		}
-	}
 
 	private Main() {
 	}
@@ -64,30 +62,33 @@ public final class Main {
 
 	private static void check(List<String> args, PrintStream out) throws IOException, UsageException {
 		Path folder = Path.of("");
+		Path workspace = null;
 		Path eclipseHome = null;
-		List<Path> workspaces = new ArrayList<>();
+		Path mavenRepository = null;
+		List<Path> applications = new ArrayList<>();
 		Iterator<String> rest = args.iterator();
 		while (rest.hasNext()) {
 			String arg = rest.next();
 			switch (arg) {
 				case "-o" -> folder = folderOption(arg, rest);
+				case "--workspace" -> workspace = folderOption(arg, rest).toAbsolutePath().normalize();
 				case "--eclipse-home" -> eclipseHome = folderOption(arg, rest);
+				case "--maven-repository" -> mavenRepository = folderOption(arg, rest).toAbsolutePath().normalize();
 				default -> {
 					if (arg.startsWith("-")) {
 						throw new UsageException("unknown option " + arg);
 					}
-					workspaces.add(Path.of(arg));
+					applications.add(Path.of(arg));
 				}
 			}
 		}
-		if (workspaces.size() != 1) {
-			throw new UsageException("check needs one workspace");
+		if (applications.size() != 1) {
+			throw new UsageException("check needs one application");
 		}
-		Path workspace = workspaces.get(0).toAbsolutePath().normalize();
-		ReadinessReport report = ReadinessCheck.run(workspace, eclipseHome);
-		refuseInside(workspace, folder);
-		for (Path project : report.projectFolders()) {
-			refuseInside(project, folder);
+		ReadinessReport report = ReadinessCheck.run(applications.get(0).toAbsolutePath().normalize(), workspace, eclipseHome,
+				mavenRepository);
+		for (Path read : report.readFolders()) {
+			refuseInside(read, folder);
 		}
 		Files.createDirectories(folder.toAbsolutePath());
 		Path text = folder.resolve("readiness-report.md");
