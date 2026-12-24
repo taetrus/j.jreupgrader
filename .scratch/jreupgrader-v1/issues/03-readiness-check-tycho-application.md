@@ -58,6 +58,7 @@ Decisions:
 - p2 keeps much of its metadata as XZ, which the JDK cannot read. The engine jar now contains the library `org.tukaani:xz` 1.12. Its licence, 0BSD, does not require a notice.
 - Ticket 02 left it open if the check looks for the Maven build of a workspace. It does. A build counts only if one of its modules is a project in the workspace.
 - The nearest target file counts, as in Maven. A module with only a target file does not count, because it has no bundles.
+- The check corrects the address of a p2 site or a target file in the same way as Tycho 4.0.13 and 5.0.4. It changes `\` to `/`, and adds a missing `/` after `file:`. Without this, the check on Windows could not read `file:${project_loc:/x}/site`. The tests on Windows found this error after the ticket was finished.
 - An error in one `pom.xml` is a finding, and the check continues with the other modules. Only a damaged `pom.xml` in the root folder stops the check.
 
 Limits:

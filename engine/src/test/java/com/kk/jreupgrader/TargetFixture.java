@@ -3,6 +3,7 @@ package com.kk.jreupgrader;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 
 import com.kk.pde2tycho.json.Json;
@@ -26,6 +27,11 @@ abstract class TargetFixture extends TychoFixture {
 
 	static String target(String... locations) {
 		return "<target name=\"t\"><locations>" + String.join("", locations) + "</locations></target>";
+	}
+
+	/** The address that "file:${variable}" gives on Windows: with backslashes, and without a slash after "file:". */
+	static String windowsAddress(Path file) {
+		return "file:" + file.toString().replace('/', '\\').replaceFirst("^\\\\", "");
 	}
 
 	static String configuration(String content) {

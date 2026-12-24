@@ -238,6 +238,20 @@ class P2TargetPlatformTest extends TargetFixture {
 	}
 
 	@Test
+	void theAddressOfASiteCanHaveAWindowsPath() throws IOException {
+		Path site = tmp.resolve("site");
+		TestWorkspace.write(site.resolve("content.xml"), simple());
+		application(p2Location(windowsAddress(site), ROOT, "1.0.0"));
+		checkApplication();
+		assertEquinox(OSGI);
+
+		rootPom(modules("com.x.app") + "<repositories><repository><id>r</id><layout>p2</layout><url>" + windowsAddress(site)
+				+ "</url></repository></repositories>" + build(tycho("5.0.4")));
+		checkApplication();
+		assertEquinox("3.99.0.v2099");
+	}
+
+	@Test
 	void theAddressOfASiteCanHaveAVariable() throws IOException {
 		application(p2Location("file:${project_loc:/com.x.target}/site", ROOT, "1.0.0"));
 		TestWorkspace.write(app.resolve("com.x.target/site/content.xml"), simple());

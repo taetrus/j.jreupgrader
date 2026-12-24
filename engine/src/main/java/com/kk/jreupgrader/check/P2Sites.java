@@ -57,13 +57,21 @@ final class P2Sites {
 		pools.add(Path.of(System.getProperty("user.home"), ".p2/pool/plugins"));
 	}
 
+	/**
+	 * Corrects an address in the same way as Tycho (TargetDefinitionResolver.convertRawToUri). On Windows, the value of a
+	 * variable in "file:${variable}" is a path such as C:\folder, which is not permitted in an address.
+	 */
+	static String address(String text) {
+		return text.replace('\\', '/').replaceFirst("(?i)^file:(?!/)", "file:/");
+	}
+
 	/** Reads a site and the sites that it is made of. Tells {@code unread} what is not on this computer. */
 	List<P2Unit> units(String location, Consumer<String> unread) {
 		List<P2Unit> units = new ArrayList<>();
 		Set<String> visited = new HashSet<>();
 		Deque<String> locations = new ArrayDeque<>(List.of(location));
 		while (!locations.isEmpty()) {
-			String site = locations.remove().replaceAll("/+$", "");
+			String site = address(locations.remove()).replaceAll("/+$", "");
 			if (!visited.add(site)) {
 				continue;
 			}

@@ -295,7 +295,7 @@ final class TychoBuild {
 			for (Element uri : targetElements(pom, "uri")) {
 				String address = pom.replace(uri.getTextContent().trim());
 				try {
-					existing(Path.of(URI.create(address)), unread).ifPresent(files::add);
+					existing(Path.of(URI.create(P2Sites.address(address))), unread).ifPresent(files::add);
 				} catch (IllegalArgumentException | FileSystemNotFoundException e) {
 					unread.add("The check cannot read the target file " + address + ", because this is not the address of a file"
 							+ " on this computer");

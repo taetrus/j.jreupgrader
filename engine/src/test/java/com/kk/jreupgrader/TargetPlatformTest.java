@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -151,6 +152,8 @@ class TargetPlatformTest extends TargetFixture {
 				"<target><file>${project.basedir}/../com.x.target/java21.target</file></target>",
 				"<target><file>${maven.multiModuleProjectDirectory}/com.x.target/java21.target</file></target>",
 				"<target><uri>" + module.resolve("java21.target").toUri() + "</uri></target>",
+				"<target><uri>" + windowsAddress(module.resolve("java21.target")) + "</uri></target>",
+				"<target><uri>file:${project.basedir}/../com.x.target/java21.target</uri></target>",
 				"<target>" + mavenLocation("none", EQUINOX) + "</target>" };
 		for (String way : ways) {
 			rootPom(modules("com.x.target", "com.x.app") + build(tycho("5.0.4"), configuration(way)));
@@ -268,10 +271,12 @@ class TargetPlatformTest extends TargetFixture {
 	@Test
 	void addressesOfTargetFilesThatAreNotCorrectAreFindings() throws IOException {
 		application();
-		for (String address : List.of("file:${gone}/t.target", "file:" + app + "/with space.target", "file:t.target")) {
+		Map<String, String> expected = Map.of("file:${gone}/t.target", "file:${gone}/t.target", "file:" + app + "/with space.target",
+				"file:" + app + "/with space.target", "file:t.target", Path.of("/t.target") + ", which does not exist");
+		for (String address : expected.keySet()) {
 			rootPom(modules("com.x.app") + build(tycho("5.0.4"), configuration("<target><uri>" + address + "</uri></target>")));
 			checkApplication();
-			assertHas(findings("unreadable-target-platform", "needs-change").get(0), address);
+			assertHas(findings("unreadable-target-platform", "needs-change").get(0), expected.get(address));
 		}
 	}
 
