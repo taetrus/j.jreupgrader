@@ -572,7 +572,8 @@ class CheckTest extends CheckFixture {
 		List<Object> notChecked = Json.asList(json().get("notCheckedYet"));
 		assertEquals(notChecked.size(), section.lines().filter(line -> line.startsWith("- ")).count());
 		notChecked.forEach(item -> assertHas(section, "\n- " + item + "\n"));
-		for (String topic : List.of("JVM options that Java 21 refuses", "Start scripts")) {
+		for (String topic : List.of("Start files that are not in a project of the application",
+				"JVM options in other files", "does not have start scripts")) {
 			assertHas(section, topic);
 		}
 		assertHas(text(), "### Blocks the upgrade (0)\n\nNone found, but this version does not check everything."

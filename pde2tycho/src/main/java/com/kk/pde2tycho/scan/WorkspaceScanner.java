@@ -1,6 +1,7 @@
 package com.kk.pde2tycho.scan;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -50,6 +51,9 @@ public final class WorkspaceScanner {
 
 	/** Progress is reported after every this many target jars (a Profile location can hold hundreds). */
 	private static final int PROGRESS_EVERY = 25;
+
+	/** A launch configuration. Its type is in the file. */
+	private static final String LAUNCH = "launch";
 
 	/** The PDE preferences that name the active target file. */
 	private static final String TARGET_PREFERENCES = "org.eclipse.core.runtime/.settings/org.eclipse.pde.core.prefs";
@@ -449,7 +453,7 @@ public final class WorkspaceScanner {
 
 	private static List<StartFile> readStartFiles(Path plugins, Map<String, Path> locations, Set<Path> modules, ScanLog log)
 			throws IOException {
-		Set<Path> files = new TreeSet<>();
+		Map<Path, String> files = new TreeMap<>();
 		if (plugins != null) {
 			collectStartFiles(plugins.resolve("org.eclipse.debug.core/.launches"), modules, files, log);
 		}
@@ -457,13 +461,14 @@ public final class WorkspaceScanner {
 			collectStartFiles(project, modules, files, log);
 		}
 		List<StartFile> startFiles = new ArrayList<>();
-		for (Path file : files) {
-			boolean product = file.toString().endsWith(".product");
+		for (Map.Entry<Path, String> entry : files.entrySet()) {
+			Path file = entry.getKey();
+			boolean product = entry.getValue().equals(StartFile.PRODUCT);
 			try {
 				if (product && !Xml.parse(file).getDocumentElement().getTagName().equals("product")) {
 					throw new IOException("It is not a product");
 				}
-				startFiles.add(new StartFile(file, product ? StartFile.PRODUCT : LaunchReader.type(file)));
+				startFiles.add(new StartFile(file, entry.getValue().equals(LAUNCH) ? LaunchReader.type(file) : entry.getValue()));
 			} catch (IOException e) {
 				log.unread(Unread.Kind.START_FILE,
 						(product ? "Product file " : "Launch ") + file + " skipped: " + ScanLog.reason(e));
@@ -480,7 +485,7 @@ public final class WorkspaceScanner {
 		Map<String, Path> firstFile = new TreeMap<>();
 		for (StartFile startFile : startFiles) {
 			Path file = startFile.file();
-			if (startFile.type().equals(StartFile.PRODUCT)) {
+			if (!startFile.isLaunch()) {
 				continue;
 			}
 			try {
@@ -538,8 +543,29 @@ public final class WorkspaceScanner {
 		return launches;
 	}
 
-	/** Launch and product files at any depth, but not the copies in build output. A module can have no pom.xml. */
-	private static void collectStartFiles(Path root, Set<Path> modules, Set<Path> out, ScanLog log) throws IOException {
+	/** One of the constants of {@link StartFile}, or LAUNCH. Null if the file does not start anything. */
+	private static String startFileType(Path file) {
+		String name = file.getFileName().toString();
+		int dot = name.lastIndexOf('.');
+		if (dot >= 0) {
+			return switch (name.substring(dot).toLowerCase(Locale.ROOT)) {
+				case ".launch" -> LAUNCH;
+				case ".product" -> StartFile.PRODUCT;
+				case ".ini" -> StartFile.INI;
+				case ".bat", ".cmd", ".ps1", ".sh", ".command" -> StartFile.SCRIPT;
+				default -> null;
+			};
+		}
+		try (InputStream in = Files.newInputStream(file)) {
+			return in.read() == '#' && in.read() == '!' ? StartFile.SCRIPT : null;
+		} catch (IOException e) {
+			return StartFile.SCRIPT; // it can be one, and the code that reads the text reports the problem
+		}
+	}
+
+	/** Start files at any depth, but not the copies in build output. A module can have no pom.xml. */
+	private static void collectStartFiles(Path root, Set<Path> modules, Map<Path, String> out, ScanLog log)
+			throws IOException {
 		if (!Files.isDirectory(root)) {
 			return;
 		}
@@ -560,9 +586,9 @@ public final class WorkspaceScanner {
 
 			@Override
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-				String name = file.getFileName().toString();
-				if ((name.endsWith(".launch") || name.endsWith(".product")) && Files.isRegularFile(file)) {
-					out.add(file.toAbsolutePath().normalize());
+				String type = Files.isRegularFile(file) ? startFileType(file) : null;
+				if (type != null) {
+					out.put(file.toAbsolutePath().normalize(), type);
 				}
 				return FileVisitResult.CONTINUE;
 			}

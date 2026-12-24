@@ -80,6 +80,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `blocks` | `equinox-too-old` | Equinox is lower than 3.13.0, the lowest version that worked in our tests with bundles for Java 21. |
 | `blocks` | `api-gone` | A bundle uses classes, methods or fields that Java 21 does not have. The check found no other bundle that provides them. |
 | `blocks` | `import-gone` | A bundle imports a package that Java 21 does not have. The check found no other bundle that exports it. Equinox does not start such a bundle. |
+| `blocks` | `jvm-option-refused` | A start file has JVM options that stop Java 21 from starting. Examples are `-XX:MaxPermSize` and `-Djava.ext.dirs`. |
 | `needs-change` | `api-not-imported` | Another bundle provides the missing classes, but the bundle that uses them does not import the package and does not require the other bundle. Equinox then does not find them. |
 | `needs-change` | `api-refused` | A bundle calls a method that Java 21 has, but that always fails. Examples are `stop`, `suspend` and `resume` of `java.lang.Thread`. |
 | `needs-change` | `javascript-engine` | A bundle requests the JavaScript engine. Java 21 does not have one, so the result of the request is `null`. |
@@ -98,7 +99,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `unreadable-target-platform` | There is no target platform file, or the check could not read a part of the target platform. The workspace of a Tycho application can also use a different target file than the Maven build. |
 | `needs-change` | `target-bundles-missing` | Bundles of the target platform are not on this computer, so the check did not search them. They can have blockers that the report does not show. Build the application, and run the check again. |
 | `needs-change` | `target-locations-not-read` | The build can take each bundle of a p2 site. The check reads only Equinox from there, and what Equinox needs. The other bundles can have blockers that the report does not show. The check can search them if a target file has a list of the units. |
-| `needs-change` | `unreadable-start-file` | The check could not read a launch configuration or a product file. |
+| `needs-change` | `unreadable-start-file` | The check could not read a launch configuration, a product file, an `.ini` file or a script. It also does not search a file that is larger than 10 MB. |
 | `needs-change` | `other-folder-in-workspace` | A project of the Maven modules is also in the workspace, but in a different folder. The check reads only the folder of the module. |
 | `information` | `only-in-maven` | Bundles or other projects are in the Maven modules, but not in the workspace. |
 | `information` | `only-in-workspace` | Bundles or other projects are in the workspace, but not in the Maven modules. The check does not search them. |
@@ -109,6 +110,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `information` | `security-manager-used` | Bundles use `SecurityManager` in a way that still works on Java 21. This is also for Equinox itself, which sets a security manager only if the application asks for it. |
 | `information` | `default-charset` | Calls use the default charset, for example to read a text file. Java 21 uses UTF-8, and Java 8 uses the charset of the system. |
 | `information` | `locale-data` | Calls use locale data to format or parse dates, times or numbers. This data is different in Java 21. |
+| `information` | `jvm-option-warning` | A start file has JVM options that Java 21 ignores or gives a warning for. An example is `-XX:+PrintGCDetails`. |
 | `information` | `source-not-utf8` | Java source files are not valid UTF-8, but the project has an explicit encoding for them. |
 | `information` | `source-encoding-not-set` | Projects have Java source files with text outside ASCII, but no explicit encoding. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
@@ -182,6 +184,31 @@ An encoding that only the Eclipse workspace has is not explicit, because it is n
 
 For a `source-needs-encoding` finding, set the encoding that the files have in one of these settings. The options `-Dfile.encoding=COMPAT` and `-Djava.locale.providers=COMPAT` do not help here, because the damaged text is in the compiled classes.
 
+### JVM options
+
+Java 21 does not start if it gets an option that it refuses. The check searches for such options in these files:
+
+| File | Name of the file | Comments that the check ignores |
+|---|---|---|
+| Launch configuration | `*.launch` | `<!-- -->` |
+| Product file | `*.product` | `<!-- -->` |
+| File for the Eclipse launcher | `*.ini` | Lines that start with `#` or `;` |
+| Script for Windows | `*.bat`, `*.cmd` | `rem`, and lines that start with `::` |
+| PowerShell script | `*.ps1` | `#` and `<# #>` |
+| Script for macOS | `*.sh`, `*.command`, and files without an extension that start with `#!` | `#` |
+
+- The check reads these files in the projects of the application, but not in the output of a build. It also reads the launch configurations that the workspace has.
+- Look at start files in other places yourself, for example a start script on a production computer. The report reminds you of this.
+- A finding is for one file. In `uses`, it has each option, and its places with the line, for example `run.bat:12`.
+- The check searches the text and does not run a script. It also finds an option in a part that never runs, or in a command for a different program. In a shell script, it can find an option in a comment after text in quotes that has more than one line.
+- With `-XX:+IgnoreUnrecognizedVMOptions`, Java 21 ignores the options that it does not know, for example `-XX:MaxPermSize`. If a file has this option, they are `jvm-option-warning`. The check does not know if the option is in the same command, so look at each command. Java 21 still refuses some options, for example `-Djava.ext.dirs`.
+- The Eclipse launcher tells Java the same for the options after `-vmargs` in its `.ini` file. In such a file, options that Java 21 does not know are thus also `jvm-option-warning`.
+- The options of a product file go to such an `.ini` file, but Eclipse and other tools can also use them with the command `java`. In a product file, they are thus `jvm-option-refused`.
+- Some options of Java 8 are diagnostic or experimental in Java 21. They are not a finding if the option that permits them is before them in the file, for example `-XX:+UnlockDiagnosticVMOptions`.
+- `-Djava.ext.dirs` and `-Djava.endorsed.dirs` are a finding only if they have a value. Java 21 starts without one.
+
+The list of options is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-jvm-options.txt`. The test `JvmOptionListIT` starts Java 21 with each option in the list, and compares the result with the report. Options for only one kind of processor, for example `-XX:UseSSE`, are not in the list.
+
 ### Limits
 
 If the check cannot read something, it continues and adds a finding. The report is then not complete. If a file is damaged, correct it and run the check again.
@@ -194,8 +221,10 @@ This version has these limits:
 - It does not read the mirrors in the Maven settings. If Maven uses a mirror for a p2 site, the check can fail to find the metadata of the site. The report then says so.
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It also does not read a target platform file that another one refers to. It adds a finding for each of these.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
-- It does not list start scripts.
-- It does not search for JVM options that Java 21 refuses.
+- The list of ways to start does not have scripts.
+- It searches for JVM options only in the files of the table above. It does not search other files that can have them, for example `pom.xml`, `.mvn/jvm.config` and `Info.plist`.
+- It does not find an option that Java 21 refuses only because of its value, for example `-Xss` with a small size.
+- It does not find an option that Java 8 does not have, for example `--add-modules=java.se.ee`.
 - It does not read the encoding that a Maven module gives only to `maven-compiler-plugin`.
 
 ## Build through a repository mirror
@@ -264,6 +293,9 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - The calls in `default-charset` and `locale-data`: tested on macOS with Java 8 and Java 21, for 159 locales and with the system charset ISO-8859-9. The two `COMPAT` options restored the Java 8 results of these calls, with few exceptions. Ticket 05 in `.scratch/jreupgrader-v1/issues` has the numbers. Windows is not tested.
 - Source files that are not UTF-8: tested with the compilers of Java 21 and of Eclipse (ecj 3.29 and 3.46), and with Tycho 4.0.13. The compiler of Java 21 stops. The compiler of Eclipse and Tycho damage the text and do not stop.
+- The list of JVM options: tested on macOS with JDK 1.8.0_514 (x86_64) and JDK 21.0.13.1 (arm64 and x86_64). Not tested on Windows. For the options that Java 21 on macOS does not know, we searched its JVM library for Windows. The library does not have their names.
+- JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
+- The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.
 - Windows with a real application, and Windows 10: not tested. Windows can refuse symbolic links to a normal user. The tests that need links are then skipped, which is also not tested.

@@ -25,8 +25,12 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
-			"JVM options that Java 21 refuses, in launch configurations, product files and scripts.",
-			"Start scripts. They are not in the list of ways to start.");
+			"Start files that are not in a project of the application, for example a start script on a production computer. They can"
+					+ " have JVM options that stop Java 21 from starting, so look at them too. For a Tycho application, the projects"
+					+ " are the Maven modules.",
+			"JVM options in other files, for example `pom.xml`, `.mvn/jvm.config`, `Info.plist` and `.vbs`, and in the environment"
+					+ " variables of a computer.",
+			"The list of ways to start does not have start scripts. The check searches them only for JVM options.");
 
 	private static final List<String> CANNOT_FIND = List.of("Classes that the code loads by name, for example with `Class.forName`.",
 			"Access to JDK internals through reflection, for example `setAccessible`. Java 21 refuses most of it.",
@@ -52,13 +56,22 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 			"A `ConsoleHandler` for the log, if the application replaces `System.err` with a stream in another charset.",
 			"A source encoding that a POM gives only to `maven-compiler-plugin`. The report then says that the project has no"
 					+ " explicit encoding.",
+			"JVM options that Java 21 refuses only with some values, for example `-Xss` with a small size. Also `-XX:-UseG1GC`"
+					+ " without another garbage collector.",
+			"JVM options that only one kind of processor or operating system has, for example `-XX:UseAVX`. Java 21 refuses them"
+					+ " on another kind.",
+			"JVM options that Java 8 does not have, for example `--add-modules=java.se.ee`. Java 8 accepts them with"
+					+ " `-XX:+IgnoreUnrecognizedVMOptions`, and Java 21 can refuse them.",
+			"JVM options that a script puts together from parts, or that a program adds when it starts Java. Also options in UTF-16"
+					+ " text without a byte order mark.",
 			"Problems in source files that changed after the last build. The check reads the compiled classes.",
-			"Problems in code that is not Java, for example in scripts and native libraries.");
+			"Other problems in code that is not Java, for example in scripts and native libraries.");
 
 	private static final int MOST_CLASSES = 5;
 
 	/** The developer must look at each place of these findings, so the text form does not shorten them. */
-	private static final Set<FindingType> ALL_PLACES = Set.of(FindingType.DEFAULT_CHARSET, FindingType.LOCALE_DATA);
+	private static final Set<FindingType> ALL_PLACES = Set.of(FindingType.DEFAULT_CHARSET, FindingType.LOCALE_DATA,
+			FindingType.JVM_OPTION_REFUSED, FindingType.JVM_OPTION_WARNING);
 
 	/** The folders that belong to the application or the workspace. The check must not write there. */
 	public List<Path> readFolders() {

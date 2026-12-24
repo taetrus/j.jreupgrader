@@ -82,7 +82,7 @@
 					</execution>
 				</executions>
 			</plugin>
-			<!-- Tests with the name *IT start the packaged jar. -->
+			<!-- Tests with the name *IT start other programs: the packaged jar, or Java with many options. -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>

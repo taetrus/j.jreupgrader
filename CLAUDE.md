@@ -4,7 +4,7 @@ A helper that converts Java 8 OSGi applications to modern Java versions such as 
 
 ## Build
 
-- `./mvnw verify` builds and tests all Java modules with JDK 21. Tests with the name `*IT` start the packaged engine jar.
+- `./mvnw verify` builds and tests all Java modules with JDK 21. Tests with the name `*IT` start the packaged engine jar, or Java 21 with each option in the list of JVM options.
 - `./mvnw -B verify -Dtest=CheckTest,MainTest -Dsurefire.failIfNoSpecifiedTests=false -DskipITs` runs single test classes. Without the second option, the build fails in the module that does not have them.
 - After a change to the readiness check, run `engine/tools/CheckRealBundles.java`. It finds false alarms that the tests do not show. The README has the command.
 - `agent-sdk-test/` is a separate npm program. See its README.

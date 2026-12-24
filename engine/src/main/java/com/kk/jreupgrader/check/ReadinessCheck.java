@@ -96,10 +96,12 @@ public final class ReadinessCheck {
 		List<String> equinoxVersions = EquinoxCheck.run(allBundles(bundles, platform), findings);
 		ApiCheck.run(bundles, !builds.isEmpty(), platform.bundles(), platform.missing(), equinoxVersions, findings);
 		SourceCheck.run(projects, builds, findings);
+		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
+		JvmOptionCheck.run(startFiles, findings);
 		executionEnvironments(bundles, findings);
 		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles,
 				projects.stream().filter(p -> !p.kind().isBundle()).toList(),
-				waysToStart(contents.startFiles(), real(modules), findings), findings);
+				waysToStart(startFiles, findings), findings);
 	}
 
 	private static List<Bundle> bundles(List<Project> projects, WorkspaceContents contents) {
@@ -195,21 +197,37 @@ public final class ReadinessCheck {
 		}
 		if (folder == null) {
 			// Eclipse can keep a launch configuration anywhere, but only Maven makes a product.
-			return start.type().equals(StartFile.PRODUCT) ? "it is not in a Maven module" : null;
+			return start.isLaunch() ? null : "it is not in a Maven module";
 		}
 		return modules.contains(folder.toRealPath()) ? null
 				: "the Maven project in " + folder + " is not a module of it";
 	}
 
-	/** {@code modules} is empty for a PDE application. */
-	private static List<WayToStart> waysToStart(List<StartFile> startFiles, Set<Path> modules, List<Finding> findings)
+	/** The files that belong to the application. {@code modules} is empty for a PDE application. */
+	private static List<StartFile> startFiles(List<StartFile> all, Set<Path> modules, List<Finding> findings)
 			throws IOException {
+		List<StartFile> startFiles = new ArrayList<>();
+		for (StartFile start : all) {
+			String reason = modules.isEmpty() ? null : notOfTheBuild(start, modules);
+			if (reason == null) {
+				startFiles.add(start);
+			} else if (startsTheApplication(start)) {
+				findings.add(new Finding(FindingType.OTHER_LAUNCH, "File " + start.file() + " is not listed as a way to start"
+						+ " the application, because " + reason + ". The check does not search it for JVM options."));
+			}
+		}
+		return startFiles;
+	}
+
+	/** The check does not know what a script or an .ini file is for. */
+	private static boolean startsTheApplication(StartFile file) {
+		return file.isLaunch() || file.type().equals(StartFile.PRODUCT);
+	}
+
+	private static List<WayToStart> waysToStart(List<StartFile> startFiles, List<Finding> findings) {
 		List<WayToStart> ways = new ArrayList<>();
 		for (StartFile start : startFiles) {
-			String reason = modules.isEmpty() ? null : notOfTheBuild(start, modules);
-			if (reason != null) {
-				findings.add(new Finding(FindingType.OTHER_LAUNCH, "File " + start.file() + " is not listed as a way to start"
-						+ " the application, because " + reason + "."));
+			if (!startsTheApplication(start)) {
 				continue;
 			}
 			String type = switch (start.type()) {
