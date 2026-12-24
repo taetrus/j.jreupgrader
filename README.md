@@ -20,7 +20,7 @@ Run this command in the root folder of the repository:
 ./mvnw verify
 ```
 
-On Windows, use `mvnw.cmd verify` (not tested).
+On Windows, use `mvnw.cmd verify`.
 
 The command builds and tests all Java modules. The result is `engine/target/jreupgrader.jar`. To run the jar, you need only JDK 21. Make sure that the `java` on the `PATH` is from JDK 21:
 
@@ -181,6 +181,6 @@ A folder is an Eclipse workspace, or it contains bundles. You can give several f
 - The search for missing APIs: tested on the compiled classes of both applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
-- A checkout with Windows line endings: tested on macOS.
-- Windows: not tested. The GitHub Actions job in `.github/workflows/build.yml` runs the build and the tests on Windows after each push to `master`.
+- Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.
+- Windows with a real application, and Windows 10: not tested. Windows can refuse symbolic links to a normal user. The tests that need links are then skipped, which is also not tested.
 - A mirror without access to the public repository, or with a login: not tested.

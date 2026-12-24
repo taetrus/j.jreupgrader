@@ -267,7 +267,7 @@ Equinox, with small test bundles on Java 21:
 ### Not tested
 
 - The Agent SDK with DeepSeek. Anthropic does not officially support Claude Code with models that are not Claude.
-- Everything on Windows.
+- Real applications on Windows, and Windows 10. The build and its tests pass on Windows in GitHub Actions.
 - Builds through a repository mirror, without public internet access. The Maven build and the npm packages of the Agent SDK test were tested only with local mirrors that had public internet access.
 - The Equinox version of the first real application is unknown.
 
