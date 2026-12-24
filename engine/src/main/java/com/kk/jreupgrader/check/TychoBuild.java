@@ -261,6 +261,25 @@ final class TychoBuild {
 				.filter(v -> !v.isEmpty()).findFirst();
 	}
 
+	/**
+	 * The encoding that the POM of a module gives for its source files, or null. Tycho 2.7.5, 4.0.4, 4.0.13, 5.0.3 and 5.0.4
+	 * read the encoding in build.properties too, but their compiler does not use it. This is from their classes.
+	 */
+	String sourceEncoding(Path module) throws IOException {
+		for (Pom pom : poms) {
+			if (pom.folder().toRealPath().equals(module)) {
+				List<Element> compilers = pom.tychoPluginsOfPackaging("tycho-compiler-plugin");
+				Stream<Element> executions = compilers.stream().flatMap(p -> Pom.find(p, "executions", "execution"))
+						.filter(e -> Pom.text(e, "id", "").equals("default-compile"));
+				Stream<String> encodings = Stream.concat(executions, compilers.stream())
+						.flatMap(e -> Pom.find(e, "configuration", "encoding")).map(e -> e.getTextContent().trim());
+				return Stream.concat(encodings, Stream.of("${project.build.sourceEncoding}")).map(pom::replace)
+						.filter(e -> !e.contains("${")).findFirst().orElse(null);
+			}
+		}
+		return null;
+	}
+
 	/** The target files that the modules name in the configuration of Tycho. */
 	List<Path> targetFiles(List<Finding> findings) {
 		Set<Path> files = new LinkedHashSet<>();

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -25,12 +26,12 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
 			"JVM options that Java 21 refuses, in launch configurations, product files and scripts.",
-			"Start scripts. They are not in the list of ways to start.",
-			"Code that can behave differently on Java 21, because of the default charset, locale formats or the source encoding.");
+			"Start scripts. They are not in the list of ways to start.");
 
 	private static final List<String> CANNOT_FIND = List.of("Classes that the code loads by name, for example with `Class.forName`.",
 			"Access to JDK internals through reflection, for example `setAccessible`. Java 21 refuses most of it.",
-			"Methods that Java 21 does not have, if a class inherits them through a class in another bundle.",
+			"Methods that Java 21 does not have, or that can give another result, if a class inherits them through a class in another"
+					+ " bundle.",
 			"Internal classes that only the Java 8 of one vendor has. The list of APIs comes from OpenJDK.",
 			"Classes that are not in the Java 8 runtime, for example those in `tools.jar`.",
 			"Wrong versions of the packages that bundles import and export. The check compares only the names.",
@@ -38,10 +39,26 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 					+ " it does not run them.",
 			"Settings of a Maven build that do not come from its files, for example profiles in `settings.xml` or options of the"
 					+ " command. They can change the bundles.",
+			"Uses of the default charset or of locale data inside a method of another bundle. The report counts them for that"
+					+ " bundle, but does not show where the application calls the method.",
+			"Such uses through a variable of a parent type, for example `toString` of a `ByteArrayOutputStream` in a variable of"
+					+ " the type `OutputStream`.",
+			"Values that Swing components format, for example in a `JTable` or a `JFormattedTextField`.",
+			"Other uses of locale data, for example names of countries and languages, and the first day of the week.",
+			"Code that reads the system property `file.encoding`.",
+			"Text outside ASCII in `.properties` files. For a `ResourceBundle`, Java 21 reads a file as UTF-8 if it is valid UTF-8,"
+					+ " and Java 8 reads it as ISO-8859-1.",
+			"Text outside ASCII in the arguments of a program that the application starts.",
+			"A `ConsoleHandler` for the log, if the application replaces `System.err` with a stream in another charset.",
+			"A source encoding that a POM gives only to `maven-compiler-plugin`. The report then says that the project has no"
+					+ " explicit encoding.",
 			"Problems in source files that changed after the last build. The check reads the compiled classes.",
 			"Problems in code that is not Java, for example in scripts and native libraries.");
 
 	private static final int MOST_CLASSES = 5;
+
+	/** The developer must look at each place of these findings, so the text form does not shorten them. */
+	private static final Set<FindingType> ALL_PLACES = Set.of(FindingType.DEFAULT_CHARSET, FindingType.LOCALE_DATA);
 
 	/** The folders that belong to the application or the workspace. The check must not write there. */
 	public List<Path> readFolders() {
@@ -82,7 +99,7 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 					.forEach(f -> {
 						out.append("- ").append(f.text()).append('\n');
 						f.uses().forEach(use -> out.append("  - ").append(code(use.name()))
-								.append(use.classes().isEmpty() ? "" : " in " + classes(use.classes())).append('\n'));
+								.append(use.classes().isEmpty() ? "" : " in " + classes(f.type(), use.classes())).append('\n'));
 					});
 		}
 		out.append("\n## Bundles (").append(bundles.size()).append(")\n\n");
@@ -122,9 +139,10 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 	}
 
 	/** The JSON file has all classes. */
-	private static String classes(List<String> classes) {
-		String some = classes.stream().limit(MOST_CLASSES).map(ReadinessReport::code).collect(Collectors.joining(", "));
-		return classes.size() <= MOST_CLASSES ? some : some + " and " + (classes.size() - MOST_CLASSES) + " more";
+	private static String classes(FindingType type, List<String> classes) {
+		int most = ALL_PLACES.contains(type) ? classes.size() : MOST_CLASSES;
+		String some = classes.stream().limit(most).map(ReadinessReport::code).collect(Collectors.joining(", "));
+		return classes.size() <= most ? some : some + " and " + (classes.size() - most) + " more";
 	}
 
 	private static String type(Project project) {

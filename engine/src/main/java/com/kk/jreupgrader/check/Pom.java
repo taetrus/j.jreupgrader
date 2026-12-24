@@ -167,8 +167,13 @@ final class Pom {
 	 * order. The management of plugins comes last, and counts only if the build has the plugin.
 	 */
 	List<Element> tychoPlugins(String artifactId) {
-		List<Element> plugins = tychoPlugins(artifactId, "build", "plugins", "plugin").toList();
-		return plugins.isEmpty() ? plugins : Stream.concat(plugins.stream(),
+		return tychoPlugins(artifactId, "build", "plugins", "plugin").findAny().isEmpty() ? List.of()
+				: tychoPluginsOfPackaging(artifactId);
+	}
+
+	/** The same for a plugin that each build of a bundle has, also if no POM names it. */
+	List<Element> tychoPluginsOfPackaging(String artifactId) {
+		return Stream.concat(tychoPlugins(artifactId, "build", "plugins", "plugin"),
 				tychoPlugins(artifactId, "build", "pluginManagement", "plugins", "plugin")).toList();
 	}
 

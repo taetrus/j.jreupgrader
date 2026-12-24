@@ -37,12 +37,16 @@ final class TestClasses {
 	 * but that do not go to the folder. JDK 21 hides the internal classes of Java 8, so a test gives stubs for them.
 	 */
 	static Path compile(Path out, String release, List<String> stubs, String... sources) throws IOException {
+		return compile(out, List.of("--release", release), stubs, sources);
+	}
+
+	static Path compile(Path out, List<String> options, List<String> stubs, String... sources) throws IOException {
 		Path work = Files.createTempDirectory(Files.createDirectories(out.toAbsolutePath().getParent()), "javac");
 		Path stubClasses = Files.createDirectories(work.resolve("stubs"));
 		if (!stubs.isEmpty()) {
-			javac(stubClasses, release, stubClasses, write(work.resolve("a"), stubs));
+			javac(stubClasses, options, stubClasses, write(work.resolve("a"), stubs));
 		}
-		javac(Files.createDirectories(out), release, stubClasses, write(work.resolve("b"), List.of(sources)));
+		javac(Files.createDirectories(out), options, stubClasses, write(work.resolve("b"), List.of(sources)));
 		delete(work);
 		return out;
 	}
@@ -59,9 +63,9 @@ final class TestClasses {
 		return files;
 	}
 
-	private static void javac(Path out, String release, Path classPath, List<String> files) {
-		List<String> args = new ArrayList<>(List.of("--release", release, "-nowarn", "-Xlint:-options", "-proc:none", "-cp",
-				classPath.toString(), "-d", out.toString()));
+	private static void javac(Path out, List<String> options, Path classPath, List<String> files) {
+		List<String> args = new ArrayList<>(options);
+		args.addAll(List.of("-nowarn", "-Xlint:-options", "-proc:none", "-cp", classPath.toString(), "-d", out.toString()));
 		args.addAll(files);
 		ByteArrayOutputStream messages = new ByteArrayOutputStream();
 		int exit = ToolProvider.getSystemJavaCompiler().run(null, messages, messages, args.toArray(String[]::new));

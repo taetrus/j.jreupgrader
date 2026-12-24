@@ -19,7 +19,10 @@ import java.util.stream.Stream;
 import com.kk.pde2tycho.scan.Manifests;
 import com.kk.pde2tycho.scan.TargetBundle;
 
-/** Searches the compiled classes of all bundles for APIs that Java 21 lacks or blocks. It does not load the classes. */
+/**
+ * Searches the compiled classes of all bundles for APIs that Java 21 lacks or blocks. It does not load the classes. It reads
+ * each bundle only once, so it also gives the classes to {@link BehaviourCheck}.
+ */
 final class ApiCheck {
 
 	/** The names for the engine in Java 8. */
@@ -149,17 +152,23 @@ final class ApiCheck {
 	static void run(List<Bundle> workspace, List<TargetBundle> target, List<MissingBundle> missing,
 			List<String> equinoxVersions, List<Finding> findings) {
 		ApiCheck check = new ApiCheck(missing, findings);
+		BehaviourCheck behaviour = new BehaviourCheck(findings);
 		for (Bundle bundle : workspace) {
 			Path project = Path.of(bundle.path());
 			Searched searched = new Searched(bundle.name(), "Bundle `" + bundle.name() + "` " + bundle.version(), project);
-			check.search(searched, BundleClasses.ofProject(project, searched.headers));
+			BundleClasses read = BundleClasses.ofProject(project, searched.headers);
+			check.search(searched, read);
+			behaviour.application(searched.name, searched.title, file(searched), read);
 		}
 		for (TargetBundle bundle : target) {
 			Searched searched = new Searched(bundle.bsn(),
 					"Bundle `" + bundle.bsn() + "` " + bundle.version() + " from the target platform", bundle.file());
-			check.search(searched, BundleClasses.ofTargetBundle(bundle.file(), searched.headers));
+			BundleClasses read = BundleClasses.ofTargetBundle(bundle.file(), searched.headers);
+			check.search(searched, read);
+			behaviour.thirdParty(searched.name, read);
 		}
 		check.report();
+		behaviour.report();
 		EquinoxCheck.securityManager(equinoxVersions, check.bundles.stream()
 				.filter(b -> b.uses.containsKey(FindingType.SECURITY_MANAGER_SET)).map(b -> b.name).toList(), findings);
 	}
@@ -176,6 +185,11 @@ final class ApiCheck {
 					+ ", so the check cannot search them. Build it in Eclipse, and run the check again." + file(bundle)));
 		} else if (read.places.isEmpty() && read.unreadable.isEmpty()) {
 			withoutClasses.add(bundle.name);
+		}
+		if (!read.withErrors.isEmpty()) {
+			findings.add(new Finding(FindingType.NOT_COMPILED, bundle.title + " has classes that Eclipse compiled with errors,"
+					+ " so the check cannot search all of their code. Build it without errors, and run the check again."
+					+ file(bundle), List.of(new Use(BundleClasses.COMPILE_ERROR, read.withErrors))));
 		}
 		Map<String, ClassFile> all = new HashMap<>();
 		read.places.forEach((place, classes) -> {

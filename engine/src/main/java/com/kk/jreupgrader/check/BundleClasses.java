@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -39,6 +40,9 @@ final class BundleClasses {
 	/** The start of the last part of a jar. Java reads a jar without it, but can miss files. */
 	private static final String END_OF_JAR = "PK\u0005\u0006";
 
+	/** The start of the message in a method that Eclipse compiled with errors. */
+	static final String COMPILE_ERROR = "Unresolved compilation problem";
+
 	/** The classes by place and name. A place is the path of a jar in the bundle, or empty for the bundle itself. */
 	final Map<String, Map<String, ClassFile>> places = new TreeMap<>();
 
@@ -48,7 +52,13 @@ final class BundleClasses {
 	/** The folders with Java source files that nobody compiled. The folder of the project itself is empty. */
 	final List<String> notCompiled = new ArrayList<>();
 
+	/** The classes of a project that Eclipse compiled with errors. A method with errors has no code of the source file. */
+	final List<String> withErrors = new ArrayList<>();
+
 	private final List<String> classPath;
+
+	/** A folder can be the output of the compiler and also a part of the class path. */
+	private final Set<Path> readFolders = new HashSet<>();
 
 	private BundleClasses(Map<String, String> headers) {
 		List<String> entries = Manifests.names(headers.get("Bundle-ClassPath"));
@@ -67,9 +77,11 @@ final class BundleClasses {
 	static BundleClasses ofProject(Path project, Map<String, String> headers) {
 		BundleClasses out = new BundleClasses(headers);
 		out.addCompilerOutput(project);
+		out.places.getOrDefault("", Map.of()).values().stream().filter(BundleClasses::hasErrors)
+				.forEach(type -> out.withErrors.add(type.name().replace('/', '.')));
 		for (String entry : out.classPath) {
 			try {
-				if (!entry.equals(".") && !isBuiltFromSource(project, entry)) {
+				if (!entry.equals(".") && !out.isBuiltFromSource(project, entry)) {
 					out.add(project.resolve(entry), entry);
 				}
 			} catch (IOException | RuntimeException e) {
@@ -78,7 +90,7 @@ final class BundleClasses {
 		}
 		try {
 			for (String jar : includedJars(project)) {
-				if (!out.classPath.contains(jar)) {
+				if (!out.classPath.contains(jar) && !out.isBuiltFromSource(project, jar)) {
 					out.add(project.resolve(jar), jar);
 				}
 			}
@@ -86,6 +98,12 @@ final class BundleClasses {
 			out.unreadable("the jars in bin.includes", e);
 		}
 		return out;
+	}
+
+	/** The compiler of Eclipse puts {@code throw new Error("Unresolved compilation problem...")} in place of the code. */
+	private static boolean hasErrors(ClassFile type) {
+		return type.members().contains("java/lang/Error.<init>(Ljava/lang/String;)V")
+				&& type.strings().stream().anyMatch(text -> text.startsWith(COMPILE_ERROR));
 	}
 
 	/** True if Equinox loads classes from this place. A bundle can also have jars for other uses. */
@@ -114,24 +132,43 @@ final class BundleClasses {
 		} catch (IOException | RuntimeException e) {
 			unreadable(".classpath", e);
 		}
-		Path mavenOutput = project.resolve("target/classes");
-		if (Files.isDirectory(mavenOutput)) {
-			add(mavenOutput, "");
-		}
+		addMavenOutput(project);
 		if (places.isEmpty() && unreadable.isEmpty() && contains(project, ".java")) {
+			notCompiled.clear();
 			notCompiled.add("");
 		}
 	}
 
+	/** Tycho compiles the source of the bundle itself to target/classes, and the source of app.jar to target/app.jar-classes. */
+	private void addMavenOutput(Path project) {
+		Map<String, List<Path>> sources = new TreeMap<>(sourcesByEntry(project));
+		sources.putIfAbsent(".", List.of());
+		sources.forEach((entry, folders) -> {
+			Path output = project.resolve("target").resolve(entry.equals(".") ? "classes" : entry + "-classes");
+			if (Files.isDirectory(output)) {
+				add(output, "");
+			}
+			if (!contains(output, ".class")) {
+				folders.stream().filter(folder -> contains(folder, ".java"))
+						.forEach(folder -> notCompiled.add(project.relativize(folder).toString()));
+			}
+		});
+	}
+
 	/** The source folders that build.properties names. Other source folders are for example for tests. */
-	private static Set<Path> exportedSources(Path project) {
+	static Set<Path> exportedSources(Path project) {
+		return sourcesByEntry(project).values().stream().flatMap(List::stream).collect(Collectors.toSet());
+	}
+
+	/** The source folders for each entry on the class path of the bundle, for example "." or "app.jar". */
+	private static Map<String, List<Path>> sourcesByEntry(Path project) {
 		try {
 			Properties build = ProjectReader.buildProperties(project);
 			return build.stringPropertyNames().stream().filter(name -> name.startsWith("source."))
-					.flatMap(name -> Stream.of(build.getProperty(name).split(","))).map(f -> project.resolve(f.trim()))
-					.collect(Collectors.toSet());
+					.collect(Collectors.toMap(name -> name.substring("source.".length()), name -> Stream
+							.of(build.getProperty(name).split(",")).map(f -> project.resolve(f.trim())).toList()));
 		} catch (IOException | RuntimeException e) {
-			return Set.of(); // the scanner reports a damaged file
+			return Map.of(); // the scanner reports a damaged file
 		}
 	}
 
@@ -143,9 +180,12 @@ final class BundleClasses {
 		}
 	}
 
-	/** Eclipse compiles the source of such a jar to an output folder. The jar exists only after an export. */
-	private static boolean isBuiltFromSource(Path project, String entry) throws IOException {
-		return !Files.exists(project.resolve(entry))
+	/**
+	 * The compiler writes the classes of such a jar to an output folder. The jar exists only after an export or a build with
+	 * Tycho, and then has the same classes.
+	 */
+	private boolean isBuiltFromSource(Path project, String entry) throws IOException {
+		return (!Files.exists(project.resolve(entry)) || places.containsKey(""))
 				&& ProjectReader.buildProperties(project).containsKey("source." + entry);
 	}
 
@@ -181,6 +221,9 @@ final class BundleClasses {
 
 	private Map<String, byte[]> readFolder(Path link, String place) throws IOException {
 		Path folder = link.toRealPath(); // an output folder can be a symbolic link
+		if (!readFolders.add(folder)) {
+			return Map.of();
+		}
 		List<Path> files;
 		try (Stream<Path> all = Files.walk(folder)) {
 			files = all.filter(Files::isRegularFile).toList();
@@ -283,12 +326,15 @@ final class BundleClasses {
 	}
 
 	private void unreadable(String what, Exception e) {
-		String reason = switch (e) {
+		unreadable.add(what + " (" + reason(e) + ")");
+	}
+
+	static String reason(Exception e) {
+		return switch (e) {
 			case NoSuchFileException missing -> "the file does not exist";
 			case FileSystemException other -> other.getClass().getSimpleName(); // its message is only the path
 			case EOFException end -> "the file is not complete";
 			default -> e.getMessage() == null ? e.toString() : e.getMessage();
 		};
-		unreadable.add(what + " (" + reason + ")");
 	}
 }

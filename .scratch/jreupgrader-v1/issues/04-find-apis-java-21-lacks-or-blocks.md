@@ -62,3 +62,9 @@ Limits:
 - The result above says that damaged classes did not stop the check. That was true only for the files of that run. A damaged class without a name ended the search of its bundle. The report then named only the folder of the classes, and the check skipped the other classes.
 - The check now reports such a class and continues. Seven different sets of 4000 damaged classes and 600 jars pass.
 - The tool `engine/tools/CheckRealBundles.java` now does these runs, and it checks that the search came to the last class.
+
+### 2026-12-24: second correction
+
+- The results above for `g.greet.pde` and `p.osgi.ds` are not complete. Eclipse compiled some of their classes with errors, and such a class does not have the code of the methods with errors. The report did not say so.
+- The check now reports these classes. Ticket 05 has the details.
+- For `p.osgi.ds`, the check also ran on the output of Maven, which has no such classes. It found no missing API there. `g.greet.pde` has only the output of Eclipse, so its result stays incomplete.

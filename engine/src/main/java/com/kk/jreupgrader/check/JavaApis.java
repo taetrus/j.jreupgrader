@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /** The APIs that Java 8 has and Java 21 lacks or blocks. The tool engine/tools/ApiList.java writes the list. */
@@ -25,29 +26,33 @@ final class JavaApis {
 	private static final Set<String> MEMBER_NAMES = new HashSet<>();
 
 	static {
-		try (BufferedReader in = new BufferedReader(new InputStreamReader(
-				JavaApis.class.getResourceAsStream("java-21-apis.txt"), StandardCharsets.UTF_8))) {
-			for (String line = in.readLine(); line != null; line = in.readLine()) {
-				String[] words = line.split(" ");
-				switch (words[0]) {
-					case "gone" -> Arrays.stream(words).skip(2).forEach(name -> GONE.add(words[1] + "/" + name));
-					case "gone-package" -> GONE_PACKAGES.add(words[1].replace('/', '.'));
-					case "blocked" -> BLOCKED.put(words[1], words[2]);
-					case "gone-member" -> GONE_MEMBERS.add(words[1]);
-					case "refused-member" -> REFUSED_MEMBERS.add(words[1]);
-					default -> {
-						// a comment
-					}
+		readList("java-21-apis.txt", words -> {
+			switch (words[0]) {
+				case "gone" -> Arrays.stream(words).skip(2).forEach(name -> GONE.add(words[1] + "/" + name));
+				case "gone-package" -> GONE_PACKAGES.add(words[1].replace('/', '.'));
+				case "blocked" -> BLOCKED.put(words[1], words[2]);
+				case "gone-member" -> GONE_MEMBERS.add(words[1]);
+				case "refused-member" -> REFUSED_MEMBERS.add(words[1]);
+				default -> {
+					// a comment
 				}
 			}
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
+		});
 		Stream.of(GONE_MEMBERS, REFUSED_MEMBERS).flatMap(Set::stream).map(JavaApis::nameAndType)
 				.forEach(MEMBER_NAMES::add);
 	}
 
 	private JavaApis() {
+	}
+
+	/** Gives {@code out} the words of each line in a list of this package. */
+	static void readList(String name, Consumer<String[]> out) {
+		try (BufferedReader in = new BufferedReader(
+				new InputStreamReader(JavaApis.class.getResourceAsStream(name), StandardCharsets.UTF_8))) {
+			in.lines().map(line -> line.split(" ")).forEach(out);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/** True for a class of Java 8 that Java 21 does not have. */
@@ -79,17 +84,14 @@ final class JavaApis {
 		if (!MEMBER_NAMES.contains(nameAndType)) {
 			return null;
 		}
-		String owner = member.substring(0, member.indexOf('.'));
-		while (owner != null) {
-			ClassFile type = classes.get(owner);
+		String inherited = ClassFile.withDeclaringClass(member, classes);
+		String owner = inherited.substring(0, inherited.indexOf('.'));
+		while (owner != null && !classes.containsKey(owner)) {
 			String candidate = owner + "." + nameAndType;
-			if (type != null) {
-				owner = type.declared().contains(nameAndType) ? null : type.superName();
-			} else if (GONE_MEMBERS.contains(candidate) || REFUSED_MEMBERS.contains(candidate)) {
+			if (GONE_MEMBERS.contains(candidate) || REFUSED_MEMBERS.contains(candidate)) {
 				return candidate;
-			} else {
-				owner = parentInJdk(owner);
 			}
+			owner = parentInJdk(owner);
 		}
 		return null;
 	}

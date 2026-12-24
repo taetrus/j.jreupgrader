@@ -95,6 +95,7 @@ public final class ReadinessCheck {
 		}
 		List<String> equinoxVersions = EquinoxCheck.run(allBundles(bundles, platform), findings);
 		ApiCheck.run(bundles, platform.bundles(), platform.missing(), equinoxVersions, findings);
+		SourceCheck.run(projects, builds, findings);
 		executionEnvironments(bundles, findings);
 		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles,
 				projects.stream().filter(p -> !p.kind().isBundle()).toList(),

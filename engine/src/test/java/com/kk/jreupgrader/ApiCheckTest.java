@@ -10,17 +10,15 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.stream.Stream;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.scan.TestWorkspace;
 
 /** The search for APIs that Java 21 lacks or blocks. The bundles have classes that javac compiled for Java 8. */
-class ApiCheckTest extends CheckFixture {
+class ApiCheckTest extends ClassesFixture {
 
 	static final String CLEAN = "package com.x; public class Clean { String s = \"sun.misc.BASE64Encoder\"; }";
 	static final String JAXB = "package com.x; public class Reader { Object read() throws Exception {"
@@ -29,46 +27,6 @@ class ApiCheckTest extends CheckFixture {
 			+ " return new sun.misc.BASE64Encoder().encode(b); } }";
 	static final String BASE64_STUB = "package sun.misc; public class BASE64Encoder {"
 			+ " public String encode(byte[] b) { return null; } }";
-
-	/** The folder of the target platform. */
-	Path lib;
-
-	@BeforeEach
-	void targetPlatform() throws IOException {
-		lib = equinox("3.13.0");
-	}
-
-	static String manifest(String bsn, String headers) {
-		return "Manifest-Version: 1.0\nBundle-SymbolicName: " + bsn + "\nBundle-Version: 1.0.0\n" + headers;
-	}
-
-	/** A bundle in the workspace that Eclipse compiled. */
-	Path project(String bsn, String headers, List<String> stubs, String... sources) throws IOException {
-		Path dir = ws.project(bsn, bsn);
-		TestWorkspace.write(dir.resolve("META-INF/MANIFEST.MF"), manifest(bsn, headers));
-		TestWorkspace.write(dir.resolve(".classpath"), "<classpath><classpathentry kind=\"src\" path=\"src\"/>"
-				+ "<classpathentry kind=\"output\" path=\"bin\"/></classpath>");
-		TestClasses.compile(dir.resolve("bin"), "8", stubs, sources);
-		return dir;
-	}
-
-	/** A jar in the target platform. */
-	Path library(String bsn, String headers, List<String> stubs, String... sources) throws IOException {
-		Path classes = TestClasses.compile(tmp.resolve("classes-" + bsn), "8", stubs, sources);
-		TestWorkspace.write(classes.resolve("META-INF/MANIFEST.MF"), manifest(bsn, headers));
-		return TestClasses.jar(lib.resolve(bsn + ".jar"), classes);
-	}
-
-	/** What the only finding with this id reports: each API or bundle, with the classes that use it. */
-	Map<String, List<Object>> uses(String id, String severity) throws IOException {
-		assertEquals(1, findings(id, severity).size(), json().toString());
-		Object finding = Json.asList(json().get("findings")).stream().filter(f -> id.equals(Json.getString(f, "id")))
-				.findFirst().orElseThrow();
-		Map<String, List<Object>> uses = new TreeMap<>();
-		Json.asList(Json.get(finding, "uses"))
-				.forEach(use -> uses.put(Json.getString(use, "name"), Json.asList(Json.get(use, "classes"))));
-		return uses;
-	}
 
 	@Test
 	void apisThatJava21LacksBlockTheUpgrade() throws IOException {
@@ -217,6 +175,25 @@ class ApiCheckTest extends CheckFixture {
 		List<String> found = findings("not-compiled", "needs-change");
 		assertEquals(1, found.size(), json().toString());
 		assertHas(found.get(0), "`src2`");
+	}
+
+	/** Eclipse writes a class also if the source has errors. The methods with errors only throw this error. */
+	@Test
+	void classesThatEclipseCompiledWithErrorsAreReported() throws IOException {
+		project("com.x.app", "", List.of(), CLEAN, """
+				package com.x;
+				class Broken {
+					String read() {
+						throw new Error("Unresolved compilation problems: \\n\\tThe import org.x cannot be resolved\\n");
+					}
+				}
+				""");
+		check();
+
+		List<String> found = findings("not-compiled", "needs-change");
+		assertEquals(1, found.size(), json().toString());
+		assertHas(found.get(0), "Bundle `com.x.app` 1.0.0 has classes that Eclipse compiled with errors");
+		assertEquals(Map.of("Unresolved compilation problem", List.of("com.x.Broken")), uses("not-compiled", "needs-change"));
 	}
 
 	/** The source folders in build.properties are in the bundle. Others are for example tests. */

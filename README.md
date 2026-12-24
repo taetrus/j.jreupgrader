@@ -86,7 +86,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `jdk-internal-blocked` | A bundle uses internal JDK classes that Java 21 has but blocks. The finding gives the `--add-exports` options that permit the access. |
 | `needs-change` | `security-manager-set` | A bundle sets a security manager. Java 21 refuses this without the option `-Djava.security.manager=allow`. |
 | `needs-change` | `equinox-too-old-for-security-manager` | A bundle sets a security manager, but Equinox is older than 3.16.300. Such an Equinox does not start with the option `-Djava.security.manager=allow`. Update Equinox before you add the option. |
-| `needs-change` | `not-compiled` | A bundle of the application has Java source files but no compiled classes. |
+| `needs-change` | `not-compiled` | A bundle of the application has Java source files but no compiled classes, or Eclipse compiled classes with errors. |
 | `needs-change` | `unreadable-classes` | The check could not read a class or a jar in a bundle. |
 | `needs-change` | `equinox-not-found` | The check found no Equinox, so it cannot say if Equinox is new enough. |
 | `needs-change` | `tycho-not-found` | The check did not find the version of Tycho in the Maven build, or in one of its modules. |
@@ -106,6 +106,10 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `information` | `api-gone-handled` | A class uses an API that Java 21 does not have, and also catches the error for a missing API. Logback 1.2 does this. |
 | `information` | `script-engine-unknown` | A bundle uses script engines, but the check found no name of the JavaScript engine in the same class. |
 | `information` | `security-manager-used` | Bundles use `SecurityManager` in a way that still works on Java 21. This is also for Equinox itself, which sets a security manager only if the application asks for it. |
+| `information` | `default-charset` | Calls use the default charset, for example to read a text file. Java 21 uses UTF-8, and Java 8 uses the charset of the system. |
+| `information` | `locale-data` | Calls use locale data to format or parse dates, times or numbers. This data is different in Java 21. |
+| `information` | `source-not-utf8` | Java source files are not valid UTF-8. A build with Java 21 can stop there or damage the text. |
+| `information` | `source-encoding-not-set` | Projects have Java source files with text outside ASCII, but no explicit encoding. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
 | `information` | `maven-build` | Bundles have a `pom.xml`, but no build with Tycho has them as modules. The finding is also for modules that are only in a Maven profile, and for profiles that the check does not read. It can also be for a workspace with more than one Maven build. |
@@ -139,13 +143,40 @@ The check finds the local Maven repository in `.mvn/maven.config` or in `.m2/set
 
 The check searches the compiled classes of the bundles in the application and in the target platform. It also searches the jars inside the bundles. It reads the classes as data and does not load them.
 
-- For a project, the check reads what an export puts into the bundle. This is the compiler output of the source folders in `build.properties`, and the jars in `bin.includes` and `Bundle-ClassPath`. If there is no output of Eclipse, the check reads `target/classes`. Build the application before you run the check.
+- For a project, the check reads what an export puts into the bundle. This is the compiler output of the source folders in `build.properties`, and the jars in `bin.includes` and `Bundle-ClassPath`. If there is no output of Eclipse, the check reads the output of Tycho in `target`. Build the application before you run the check.
+- If `build.properties` has source folders for a jar, for example `source.app.jar`, the check reads the compiled classes and not the jar.
+- If a source file has errors, Eclipse writes a class without the code of the methods with errors. The check cannot search this code, so it adds a `not-compiled` finding. This also occurs for a Tycho application that has old output of Eclipse. Delete the old output or build it again without errors.
 - The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
 - For a multi-release jar, the check reads the classes that Java 21 uses.
-- For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. The text form shows at most 5 classes for each package. The JSON file has all of them in `uses`.
+- For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. In `not-compiled`, it has the start of the error message of Eclipse. The text form shows at most 5 classes for each package, but it shows each place in `default-charset` and `locale-data`. The JSON file has all of them in `uses`.
 - A bundle of the target platform can be missing on this computer. If p2 metadata gives its packages, the check uses them. If not, such a bundle can provide an API that the report shows as missing.
 
 The list of missing APIs is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-apis.txt`. The tool `engine/tools/ApiList.java` makes it from Java 8 and Java 21 runtimes for macOS, Windows and Linux. The comment in the tool shows how to run it.
+
+### Code that can behave differently
+
+Some code builds and starts on Java 21, but gives another result. The upgrade keeps the Java 8 behaviour with two options, `-Dfile.encoding=COMPAT` and `-Djava.locale.providers=COMPAT`. The findings `default-charset` and `locale-data` show the code that depends on these options. They do not block the upgrade.
+
+- For a bundle of the application, the finding has each place, for example `com.example.Reader:12`. The number is the line in the source file. If the class has no line numbers, the finding has only the class.
+- The name of a constructor starts with `new`, for example `new java.io.FileReader`.
+- For third-party bundles, the finding has only the number of calls. This is also for the jars inside a bundle of the application.
+- A call that gives the charset is not a finding. If the code sets the charset later, for example with `setEncoding`, the call is a finding.
+- A call that gives the locale is a finding, because Java 21 has other data for the same locale.
+- For an object that formats, for example a `SimpleDateFormat`, the finding is the line that makes the object.
+- `String.format` and similar methods are a finding if the format has a number or a date, for example `%d` or `%tY`. They are also a finding if the check does not know the format, for example because it is in a variable.
+
+Not each call in `locale-data` gives another result. This depends on the locale and on the format. For example, `%d` was different for 14 of 159 locales in our tests. 13 of them are Arabic, and one is Hindi.
+
+The list of these calls is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-behaviour.txt`. Each call gave another result on Java 21 in a test, or is a variant of such a call.
+
+The check also reads the Java source files of all projects, also those for tests. An explicit encoding comes from these settings:
+
+| Application | Settings |
+|---|---|
+| PDE application | The encoding of the project, folder or file in `.settings/org.eclipse.core.resources.prefs`, or `javacDefaultEncoding` in `build.properties` (PDE reads this property, but such an export is not tested) |
+| Tycho application | `project.build.sourceEncoding` in the POM, or `encoding` in the configuration of `tycho-compiler-plugin`. This can be in `plugins`, in `pluginManagement` or in the execution `default-compile`. |
+
+An encoding that only the Eclipse workspace has is not explicit, because it is not a part of the project.
 
 ### Limits
 
@@ -160,7 +191,8 @@ This version has these limits:
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It also does not read a target platform file that another one refers to. It adds a finding for each of these.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
 - It does not list start scripts.
-- It does not search for JVM options that Java 21 refuses, or for code that can behave differently.
+- It does not search for JVM options that Java 21 refuses.
+- It does not read the encoding that a Maven module gives only to `maven-compiler-plugin`.
 
 ## Build through a repository mirror
 
@@ -226,6 +258,8 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The `subprojects` of Maven 4: tested only with a small application, and not with Maven 4.
 - The search for missing APIs: tested on the compiled classes of the three applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
+- The calls in `default-charset` and `locale-data`: tested on macOS with Java 8 and Java 21, for 159 locales and with the system charset ISO-8859-9. The two `COMPAT` options restored the Java 8 results of these calls, with few exceptions. Ticket 05 in `.scratch/jreupgrader-v1/issues` has the numbers. Windows is not tested.
+- Source files that are not UTF-8: tested with the compilers of Java 21 and of Eclipse (ecj 3.29 and 3.46), and with Tycho 4.0.13. The compiler of Java 21 stops. The compiler of Eclipse and Tycho damage the text and do not stop.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.
 - Windows with a real application, and Windows 10: not tested. Windows can refuse symbolic links to a normal user. The tests that need links are then skipped, which is also not tested.
