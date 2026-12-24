@@ -95,6 +95,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `execution-environment` | Bundles do not declare `JavaSE-21`, or they also declare other environments. |
 | `needs-change` | `unreadable-project` | The check could not read a project or a part of it, for example a linked folder of Eclipse. It can also be a module that has no manifest before the build, or a damaged settings file of Maven. |
 | `needs-change` | `unreadable-target-platform` | There is no target platform file, or the check could not read a part of the target platform. The workspace of a Tycho application can also use a different target file than the Maven build. |
+| `needs-change` | `target-bundles-missing` | Bundles of the target platform are not on this computer, so the check did not search them. They can have blockers that the report does not show. Build the application, and run the check again. |
 | `needs-change` | `unreadable-start-file` | The check could not read a launch configuration or a product file. |
 | `needs-change` | `other-folder-in-workspace` | A project of the Maven modules is also in the workspace, but in a different folder. The check reads only the folder of the module. |
 | `information` | `only-in-maven` | Bundles or other projects are in the Maven modules, but not in the workspace. |
@@ -105,7 +106,6 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `information` | `script-engine-unknown` | A bundle uses script engines, but the check found no name of the JavaScript engine in the same class. |
 | `information` | `security-manager-used` | Bundles use `SecurityManager` in a way that still works on Java 21. This is also for Equinox itself, which sets a security manager only if the application asks for it. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
-| `information` | `target-bundles-missing` | Bundles of the target platform are not on this computer, so the check did not search them. |
 | `information` | `target-locations-not-read` | The build can take each bundle of a p2 site. The check reads only Equinox from there, and what Equinox needs. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
 | `information` | `maven-build` | Bundles have a `pom.xml`, but no build with Tycho has them as modules. The finding is also for modules that are only in a Maven profile, and for profiles that the check does not read. It can also be for a workspace with more than one Maven build. |

@@ -281,9 +281,10 @@ final class TargetPlatform {
 		unreadable.forEach(text -> findings.add(new Finding(FindingType.UNREADABLE_TARGET_PLATFORM, text + ".")));
 		if (!missing.isEmpty()) {
 			findings.add(new Finding(FindingType.TARGET_BUNDLES_MISSING, (missing.size() == 1
-					? "1 bundle of the target platform is not on this computer, so the check did not search it."
+					? "1 bundle of the target platform is not on this computer, so the check did not search it. It can have"
+							+ " blockers that this report does not show."
 					: missing.size() + " bundles of the target platform are not on this computer, so the check did not"
-							+ " search them.")
+							+ " search them. They can have blockers that this report does not show.")
 					+ " It looked in the local Maven repository " + maven.repository + " and in the bundles that Eclipse keeps."
 					+ " Build the application, and run the check again. If Maven uses another local repository, give it with"
 					+ " the option `--maven-repository`.",

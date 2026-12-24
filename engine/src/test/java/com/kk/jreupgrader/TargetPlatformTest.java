@@ -34,7 +34,9 @@ class TargetPlatformTest extends TargetFixture {
 		assertEquinox("3.10.0");
 		assertEquals(1, findings("equinox-too-old", "blocks").size());
 		assertEquals(List.of("org.eclipse.platform:org.eclipse.osgi:3.10.0"), missing());
-		assertHas(findings("target-bundles-missing", "information").get(0), tmp.resolve("home/.m2/repository").toString());
+		String finding = findings("target-bundles-missing", "needs-change").get(0);
+		assertHas(finding, "can have blockers that this report does not show");
+		assertHas(finding, tmp.resolve("home/.m2/repository").toString());
 	}
 
 	/** A PDE application can have the same kind of target platform. */
