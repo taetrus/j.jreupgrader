@@ -293,7 +293,8 @@ final class TargetPlatform {
 		if (!withoutList.isEmpty()) {
 			findings.add(new Finding(FindingType.TARGET_LOCATIONS_NOT_READ, "The build can take each bundle of these p2 sites:"
 					+ " `" + String.join("`, `", withoutList) + "`. Only Tycho knows which ones it takes. The check reads only"
-					+ " Equinox and what Equinox needs from there."));
+					+ " Equinox and what Equinox needs from there. The other bundles can have blockers that this report does not"
+					+ " show. The check can search them if a target file has a list of the units that the application uses."));
 		}
 	}
 }

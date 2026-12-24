@@ -53,7 +53,7 @@ Decisions:
 
 - The check calculates the target platform from files that Maven, Tycho and Eclipse keep on the computer. It does not run them.
 - The version of a bundle can be known although its jar is not on the computer. Equinox can then still be a blocker.
-- A bundle that is not on the computer is a finding that needs a change, and not only information. Without this, a report with no blocker can hide many bundles that the check did not search.
+- A bundle that is not on the computer is a finding that needs a change, and not only information. Without this, a report with no blocker can hide many bundles that the check did not search. The same applies to a p2 site without a list of units.
 - p2 metadata gives the packages that a bundle exports. The check uses them if the jar is missing, so that a bundle that is only missing does not cause a blocker.
 - p2 keeps much of its metadata as XZ, which the JDK cannot read. The engine jar now contains the library `org.tukaani:xz` 1.12. Its licence, 0BSD, does not require a notice.
 - Ticket 02 left it open if the check looks for the Maven build of a workspace. It does. A build counts only if one of its modules is a project in the workspace.

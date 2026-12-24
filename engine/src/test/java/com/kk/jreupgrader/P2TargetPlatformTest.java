@@ -336,7 +336,9 @@ class P2TargetPlatformTest extends TargetFixture {
 				xz(metadata(p2Bundle("org.eclipse.osgi", "3.8.0.v2012", ""), p2Bundle("org.eclipse.osgi", OSGI, ""))));
 		checkApplication();
 		assertEquinox(OSGI);
-		assertHas(findings("target-locations-not-read", "information").get(0), SITE);
+		String finding = findings("target-locations-not-read", "needs-change").get(0);
+		assertHas(finding, "can have blockers that this report does not show");
+		assertHas(finding, SITE);
 		assertEquals(List.of(), findings("unreadable-target-platform", "needs-change"));
 	}
 
