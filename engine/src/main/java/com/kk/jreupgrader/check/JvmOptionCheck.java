@@ -88,15 +88,15 @@ final class JvmOptionCheck {
 		String text = withoutComments(file, content);
 		boolean ignores = text.contains(IGNORE);
 		// The launcher of Eclipse, which reads the options after -vmargs, tells Java the same.
-		boolean ignoresUnknown = ignores
-				|| file.type().equals(StartFile.INI) && text.lines().anyMatch(line -> line.strip().equals("-vmargs"));
+		boolean launcher = file.type().equals(StartFile.INI)
+				&& text.lines().anyMatch(line -> line.strip().equals("-vmargs"));
 		Map<FindingType, Map<String, Set<Long>>> found = new EnumMap<>(FindingType.class);
 		Set<String> before = new HashSet<>();
 		long number = 1;
 		int counted = 0;
 		for (Matcher option = OPTION.matcher(text); option.find(); counted = option.start()) {
 			number += LINE_END.matcher(text.substring(counted, option.start())).results().count();
-			FindingType type = type(option.group(), before, ignoresUnknown);
+			FindingType type = type(option.group(), before, ignores || launcher);
 			if (type != null) {
 				found.computeIfAbsent(type, t -> new TreeMap<>()).computeIfAbsent(option.group(), o -> new TreeSet<>())
 						.add(number);
@@ -109,6 +109,8 @@ final class JvmOptionCheck {
 								? " The launcher of Eclipse ignores some of them, but the command `java` does not." : "")
 						: "ignores or gives a warning for. " + (ignores ? "The file also has `" + IGNORE
 								+ "`. Java 21 can refuse these options in a command without it."
+								: launcher ? "On macOS, the launcher of Eclipse starts Java 21 with them. This is not tested on"
+										+ " Windows, so start the application there with Java 21."
 								: "Java 21 starts with them.")),
 				options.entrySet().stream().map(option -> new Use(option.getKey().replaceFirst("=$", ""),
 						option.getValue().stream().map(line -> file.file().getFileName() + ":" + line).toList())).toList())));

@@ -202,7 +202,7 @@ Java 21 does not start if it gets an option that it refuses. The check searches 
 - A finding is for one file. In `uses`, it has each option, and its places with the line, for example `run.bat:12`.
 - The check searches the text and does not run a script. It also finds an option in a part that never runs, or in a command for a different program. In a shell script, it can find an option in a comment after text in quotes that has more than one line.
 - With `-XX:+IgnoreUnrecognizedVMOptions`, Java 21 ignores the options that it does not know, for example `-XX:MaxPermSize`. If a file has this option, they are `jvm-option-warning`. The check does not know if the option is in the same command, so look at each command. Java 21 still refuses some options, for example `-Djava.ext.dirs`.
-- The Eclipse launcher tells Java the same for the options after `-vmargs` in its `.ini` file. In such a file, options that Java 21 does not know are thus also `jvm-option-warning`.
+- The Eclipse launcher tells Java the same for the options after `-vmargs` in its `.ini` file. In such a file, options that Java 21 does not know are thus also `jvm-option-warning`. We tested this only on macOS, and the finding says so. On Windows, start the application with Java 21 to make sure.
 - The options of a product file go to such an `.ini` file, but Eclipse and other tools can also use them with the command `java`. In a product file, they are thus `jvm-option-refused`.
 - Some options of Java 8 are diagnostic or experimental in Java 21. They are not a finding if the option that permits them is before them in the file, for example `-XX:+UnlockDiagnosticVMOptions`.
 - `-Djava.ext.dirs` and `-Djava.endorsed.dirs` are a finding only if they have a value. Java 21 starts without one.

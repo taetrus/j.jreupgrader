@@ -190,6 +190,8 @@ class JvmOptionCheckTest extends TychoFixture {
 
 		assertEquals(Map.of("-Djava.ext.dirs", List.of("app.ini:5"), "-XX:hashCode", List.of("app.ini:6")), options(REFUSED));
 		assertEquals(Map.of("-XX:MaxPermSize", List.of("app.ini:4")), options(WARNING));
+		assertHas(findings(WARNING, "information").get(0), "On macOS, the launcher of Eclipse starts Java 21 with them. This is"
+				+ " not tested on Windows, so start the application there with Java 21.");
 	}
 
 	@Test
