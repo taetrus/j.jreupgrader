@@ -78,4 +78,4 @@ Limits:
 
 - The report lists what the search cannot find.
 - In a shell script, the check can find an option in a comment after text in quotes that has more than one line.
-- Not tested: Java 21 on Windows with the options in the list. The job on GitHub does this after a push. The Eclipse launcher for Windows is not tested, and no job tests it. The finding for an `.ini` file says so.
+- The job on GitHub starts Java 21 on Windows with each option in the list after each push. JDK 21.0.13 did what the report says. The Eclipse launcher for Windows is not tested, and no job tests it. The finding for an `.ini` file says so.
