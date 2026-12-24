@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -236,6 +237,21 @@ class ApiCheckTest extends CheckFixture {
 		assertEquals(Map.of("javax.xml.bind.{JAXBContext, Unmarshaller}", List.of("com.x.Second")),
 				uses("api-gone", "blocks"));
 		assertEquals(List.of(), findings("not-compiled", "needs-change"));
+	}
+
+	/** The number for the name of this class leads to an entry that has no name. */
+	@Test
+	void aClassWithoutANameDoesNotHideTheNextClass() throws IOException {
+		Path dir = project("com.x.app", "", List.of(), JAXB);
+		Files.write(dir.resolve("bin/com/x/A.class"), HexFormat.ofDelimiter(" ").parseHex("ca fe ba be 00 00 00 34 "
+				+ "00 02 01 00 01 78 00 00 00 01 00 00 00 00 00 00 00 00 00 00"));
+		check();
+
+		List<String> found = findings("unreadable-classes", "needs-change");
+		assertEquals(1, found.size(), found.toString());
+		assertHas(found.get(0), "cannot read com/x/A.class (damaged class file)");
+		assertEquals(Map.of("javax.xml.bind.{JAXBContext, Unmarshaller}", List.of("com.x.Reader")),
+				uses("api-gone", "blocks"));
 	}
 
 	@Test

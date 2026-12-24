@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -70,7 +71,7 @@ record ClassFile(String name, String superName, Set<String> classes, Set<String>
 			}
 		}
 		in.readUnsignedShort(); // access flags
-		String name = texts[first[in.readUnsignedShort()]];
+		String name = Objects.requireNonNull(texts[first[in.readUnsignedShort()]]);
 		int parent = in.readUnsignedShort();
 		in.skipNBytes(2 * in.readUnsignedShort()); // interfaces
 		Set<String> declared = new HashSet<>();

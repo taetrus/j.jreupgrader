@@ -56,3 +56,9 @@ Limits:
 - The report lists what the search cannot find.
 - The check does not read the jar of a binary project. It says that the bundle has no classes.
 - Not tested: Windows.
+
+### 2026-12-24: correction
+
+- The result above says that damaged classes did not stop the check. That was true only for the files of that run. A damaged class without a name ended the search of its bundle. The report then named only the folder of the classes, and the check skipped the other classes.
+- The check now reports such a class and continues. Seven different sets of 4000 damaged classes and 600 jars pass.
+- The tool `engine/tools/CheckRealBundles.java` now does these runs, and it checks that the search came to the last class.
