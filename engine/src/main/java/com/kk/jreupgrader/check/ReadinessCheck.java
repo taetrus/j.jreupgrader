@@ -99,7 +99,7 @@ public final class ReadinessCheck {
 		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
 		JvmOptionCheck.run(startFiles, findings);
 		executionEnvironments(bundles, findings);
-		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles,
+		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles, platform.bundles(),
 				projects.stream().filter(p -> !p.kind().isBundle()).toList(),
 				waysToStart(startFiles, findings), findings);
 	}

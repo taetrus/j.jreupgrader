@@ -62,6 +62,11 @@ final class JvmOptionCheck {
 	private JvmOptionCheck() {
 	}
 
+	/** The option as developers write it, without a value. Returns null for an option that is not in the list. */
+	static String publicName(String option) {
+		return RESULTS.containsKey(option) ? option.replaceFirst("=$", "") : null;
+	}
+
 	static void run(List<StartFile> files, List<Finding> findings) {
 		for (StartFile file : files) {
 			try {
@@ -112,8 +117,10 @@ final class JvmOptionCheck {
 								: launcher ? "On macOS, the launcher of Eclipse starts Java 21 with them. This is not tested on"
 										+ " Windows, so start the application there with Java 21."
 								: "Java 21 starts with them.")),
-				options.entrySet().stream().map(option -> new Use(option.getKey().replaceFirst("=$", ""),
-						option.getValue().stream().map(line -> file.file().getFileName() + ":" + line).toList())).toList())));
+				options.entrySet().stream().map(option -> new Use(publicName(option.getKey()),
+						option.getValue().stream().map(line -> file.file().getFileName() + ":" + line).toList())).toList(),
+				options.entrySet().stream().flatMap(option -> option.getValue().stream().map(line -> new Fact(null, option.getKey())))
+						.toList())));
 	}
 
 	/** Returns null if Java 21 accepts the option, also because of an option {@code before} it. */

@@ -25,6 +25,13 @@ final class JavaApis {
 	/** The names and types of the members above, to find the few candidates quickly. */
 	private static final Set<String> MEMBER_NAMES = new HashSet<>();
 
+	/** The members above without their types. */
+	private static final Set<String> MEMBERS = new HashSet<>();
+
+	/** The check also searches for these APIs, which are not in the list. */
+	private static final Set<String> OTHERS = Set.of("java/lang/SecurityManager", "java/lang/System.setSecurityManager",
+			"javax/script/ScriptEngineManager");
+
 	static {
 		readList("java-21-apis.txt", words -> {
 			switch (words[0]) {
@@ -38,8 +45,10 @@ final class JavaApis {
 				}
 			}
 		});
-		Stream.of(GONE_MEMBERS, REFUSED_MEMBERS).flatMap(Set::stream).map(JavaApis::nameAndType)
-				.forEach(MEMBER_NAMES::add);
+		Stream.of(GONE_MEMBERS, REFUSED_MEMBERS).flatMap(Set::stream).forEach(member -> {
+			MEMBER_NAMES.add(nameAndType(member));
+			MEMBERS.add(withoutType(member));
+		});
 	}
 
 	private JavaApis() {
@@ -96,8 +105,27 @@ final class JavaApis {
 		return null;
 	}
 
+	/** A method has its parameters after "(", and a field has its type after ":". */
+	static String withoutType(String member) {
+		return member.split("[(:]")[0];
+	}
+
 	private static String nameAndType(String member) {
 		return member.substring(member.indexOf('.') + 1);
+	}
+
+	/**
+	 * The name of an API without a part that only the application can have. For a class or member that the check knows, this is
+	 * the full name. For another name in a package that Java 21 lacks or blocks, it is only the package with a "/" at the end.
+	 * Returns null for all other names.
+	 */
+	static String publicName(String api) {
+		if (GONE.contains(api) || MEMBERS.contains(api) || OTHERS.contains(api)) {
+			return api;
+		}
+		String packageName = api.substring(0, api.lastIndexOf('/') + 1);
+		String name = packageName.isEmpty() ? "" : packageName.substring(0, packageName.length() - 1);
+		return BLOCKED.containsKey(name) || isGonePackage(name.replace('/', '.')) ? packageName : null;
 	}
 
 	/** This loads only classes of the JDK that runs the check, and does not run their code. */

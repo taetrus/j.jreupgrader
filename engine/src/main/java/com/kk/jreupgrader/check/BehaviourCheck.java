@@ -7,12 +7,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import com.kk.jreupgrader.check.Fact.Owner;
 
 /** Finds calls that Java 21 still has, but that can give another result than on Java 8. */
 final class BehaviourCheck {
@@ -22,6 +23,9 @@ final class BehaviourCheck {
 
 	/** The methods with a format. They use locale data only if the format has a number or a date. */
 	private static final Set<String> FORMATS = new HashSet<>();
+
+	/** All names in the list, without the parameters. */
+	private static final Set<String> NAMES = new HashSet<>();
 
 	private static final Pattern CONVERSION = Pattern.compile("%(\\d+\\$)?[-#+ 0,(<]*\\d*(\\.\\d+)?([a-zA-Z%])");
 
@@ -35,9 +39,10 @@ final class BehaviourCheck {
 				case "locale" -> CALLS.put(words[1], FindingType.LOCALE_DATA);
 				case "format" -> FORMATS.add(words[1]);
 				default -> {
-					// a comment
+					return; // a comment
 				}
 			}
+			NAMES.add(JavaApis.withoutType(words[1]));
 		});
 	}
 
@@ -64,47 +69,56 @@ final class BehaviourCheck {
 		}
 	}
 
-	/** A call with a problem. {@code line} is 0 if the class has no line numbers. */
+	/** A call with a problem. {@code api} has no parameters. {@code line} is 0 if the class has no line numbers. */
 	private record Found(FindingType problem, String api, String user, int line) {
 	}
 
 	private final List<Finding> findings;
 
-	/** The number of calls in each bundle or jar that does not belong to the application. */
-	private final Map<FindingType, SortedMap<String, Integer>> thirdParty = new EnumMap<>(FindingType.class);
+	/** The calls in bundles and jars that do not belong to the application. */
+	private final Map<FindingType, List<Fact>> thirdParty = new EnumMap<>(FindingType.class);
 
 	BehaviourCheck(List<Finding> findings) {
 		this.findings = findings;
 	}
 
+	/** True for a name in the list. No other name of a call is public. */
+	static boolean isPublicName(String api) {
+		return NAMES.contains(api);
+	}
+
 	/** Adds a finding with each place in a bundle of the application. The jars in the bundle are third-party code. */
-	void application(String name, String title, String file, BundleClasses read) {
+	void application(Owner owner, String title, String file, BundleClasses read) {
 		Map<FindingType, Places> places = new EnumMap<>(FindingType.class);
+		Map<FindingType, List<Fact>> facts = new EnumMap<>(FindingType.class);
 		search(read, (place, call) -> {
 			if (place.isEmpty()) {
-				places.computeIfAbsent(call.problem, p -> new Places()).add(call.api, call.user, call.line);
+				places.computeIfAbsent(call.problem, p -> new Places()).add(name(call.api), call.user, call.line);
+				facts.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
 			} else {
-				count(name + "/" + place, call);
+				count(new Owner(owner.bsn() + "/" + place, "", false), call);
 			}
 		});
-		places.forEach((problem, found) -> findings
-				.add(new Finding(problem, title + " has" + PROBLEMS.get(problem) + file, found.uses())));
+		places.forEach((problem, found) -> findings.add(
+				new Finding(problem, title + " has" + PROBLEMS.get(problem) + file, found.uses(), facts.get(problem))));
 	}
 
 	/** The developer cannot change these bundles, so the report has only the number of calls. */
-	void thirdParty(String name, BundleClasses read) {
-		search(read, (place, call) -> count(name, call));
+	void thirdParty(Owner owner, BundleClasses read) {
+		search(read, (place, call) -> count(owner, call));
 	}
 
-	private void count(String name, Found call) {
-		thirdParty.computeIfAbsent(call.problem, p -> new TreeMap<>()).merge(name, 1, Integer::sum);
+	private void count(Owner owner, Found call) {
+		thirdParty.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
 	}
 
 	/** Adds the findings for third-party code. */
 	void report() {
-		thirdParty.forEach((problem, counts) -> findings.add(new Finding(problem, "Third-party bundles and jars have"
-				+ PROBLEMS.get(problem) + " The number of calls: " + counts.entrySet().stream()
-						.map(e -> "`" + e.getKey() + "` (" + e.getValue() + ")").collect(Collectors.joining(", ")) + ".")));
+		thirdParty.forEach((problem, calls) -> findings.add(new Finding(problem, "Third-party bundles and jars have"
+				+ PROBLEMS.get(problem) + " The number of calls: " + calls.stream()
+						.collect(Collectors.groupingBy(c -> c.owner().bsn(), TreeMap::new, Collectors.counting())).entrySet()
+						.stream().map(e -> "`" + e.getKey() + "` (" + e.getValue() + ")").collect(Collectors.joining(", ")) + ".",
+				List.of(), calls)));
 	}
 
 	/** Gives {@code out} each call with a problem, and its place in the bundle. */
@@ -115,7 +129,7 @@ final class BehaviourCheck {
 			String member = ClassFile.withDeclaringClass(call.member(), all);
 			FindingType problem = problem(member, call.format());
 			if (problem != null) {
-				out.accept(place, new Found(problem, name(member), type.name().replace('/', '.'), call.line()));
+				out.accept(place, new Found(problem, JavaApis.withoutType(member), type.name().replace('/', '.'), call.line()));
 			}
 		})));
 	}
@@ -136,8 +150,8 @@ final class BehaviourCheck {
 	}
 
 	/** The name as developers write it. */
-	private static String name(String member) {
-		String name = member.substring(0, member.indexOf('(')).replace('/', '.');
+	private static String name(String api) {
+		String name = api.replace('/', '.');
 		return name.endsWith(".<init>") ? "new " + name.replace(".<init>", "") : name;
 	}
 }

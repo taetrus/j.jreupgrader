@@ -49,7 +49,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 12. As a developer, I want to see each use of `SecurityManager` and of the built-in JavaScript engine, so that I know about features that are off or gone in Java 21.
 13. As a developer, I want source files that are not UTF-8 to be reported, so that a build with Java 21 does not damage text in the code.
 14. As a developer, I want a full report with bundle names and code locations, so that I can plan the work.
-15. As a developer, I want a separate summary with only counts, JDK API names and versions of known third-party bundles, so that I can decide to share it without exposing private names or code.
+15. As a developer, I want a separate summary with only counts, names of JDK APIs and JVM options, and versions of tools and known third-party bundles, so that I can decide to share it without exposing private names or code.
 16. As a developer, I want the check to continue when one file is damaged or unusual, and to report that file, so that one problem does not hide the others.
 
 ### Before an upgrade
@@ -148,7 +148,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 
 ### Readiness check
 
-- It is the first deliverable. It does not start the application and writes only its two reports.
+- It is the first deliverable. It does not start the application and writes only the full report and the summary.
 - The summary names a third-party bundle only if its symbolic name matches a list of known public vendors. All other bundles are only counted, because a target platform can also have private bundles.
 
 ### Which bundles belong to an application

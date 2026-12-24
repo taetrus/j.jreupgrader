@@ -72,6 +72,11 @@ abstract class CheckFixture {
 		return Files.readString(reports.resolve("readiness-report.md")).replaceAll(" +", " ");
 	}
 
+	/** The file that a developer can share. */
+	String summary() throws IOException {
+		return Files.readString(reports.resolve("summary-to-share.txt"));
+	}
+
 	Map<String, Object> json() throws IOException {
 		return Json.parseObject(Files.readString(reports.resolve("readiness-report.json")));
 	}

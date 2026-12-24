@@ -53,10 +53,12 @@ class EngineJarIT {
 		Result result = java("-jar", "jreupgrader.jar", "check", "ws");
 		assertEquals("0 bundle(s). Findings: 0 block(s) the upgrade, 3 need(s) a change, 0 for information.\n"
 				+ "This version does not check everything. See \"Not checked yet\" in the report.\n"
-				+ "Wrote readiness-report.md and readiness-report.json\n", result.output().replace("\r", ""));
+				+ "Wrote readiness-report.md and readiness-report.json. They are private.\n"
+				+ "Wrote summary-to-share.txt. Read it completely before you share it.\n", result.output().replace("\r", ""));
 		assertEquals(0, result.exitCode());
 		assertTrue(Files.isRegularFile(tmp.resolve("readiness-report.md")));
 		assertTrue(Files.isRegularFile(tmp.resolve("readiness-report.json")));
+		assertTrue(Files.isRegularFile(tmp.resolve("summary-to-share.txt")));
 	}
 
 	@Test

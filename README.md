@@ -50,17 +50,21 @@ For a Tycho application, give the check the root folder of the Maven build. The 
 java -jar engine/target/jreupgrader.jar check <root folder> --workspace <workspace> -o <folder>
 ```
 
-The check writes two files to the folder. Both have the same findings:
+The check writes a full report and a summary to the folder:
 
-- `readiness-report.md` is for people.
-- `readiness-report.json` is for programs.
+| File | Contents | Can you share it? |
+|---|---|---|
+| `readiness-report.md` | The full report, for people | No. It has names and paths of the application, and places in its code. |
+| `readiness-report.json` | The full report, for programs. It also has all classes that the first file leaves out. | No |
+| `summary-to-share.txt` | A short summary without private names | Read it completely, and then decide. See [Summary to share](#summary-to-share). |
 
-Without `-o`, the files go to the current folder. The folder cannot be in the workspace, in the Maven build or in a project of the application. The reports contain names and paths of the application, so read them before you share them.
+Without `-o`, the files go to the current folder. The folder cannot be in the workspace, in the Maven build or in a project of the application.
 
 If the target platform uses `${eclipse_home}`, add `--eclipse-home <folder>` with the folder of the Eclipse installation that contains `plugins`. On macOS, this is `Eclipse.app/Contents/Eclipse`.
 
-The report has these parts:
+The full report has these parts:
 
+- A warning that the report is private.
 - The kind of application: PDE application or Tycho application.
 - For a Tycho application, the version of Tycho, and if it is known to build for Java 21. Tycho 4.0.13 and 5.0.4 did this in our tests.
 - The version of Equinox in the target platform or in the application.
@@ -116,6 +120,28 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
 | `information` | `maven-build` | Bundles have a `pom.xml`, but no build with Tycho has them as modules. The finding is also for modules that are only in a Maven profile, and for profiles that the check does not read. It can also be for a workspace with more than one Maven build. |
+
+### Summary to share
+
+The summary helps other people to see which problems an application has. The check makes it only from this information:
+
+- Counts, for example of bundles and findings.
+- The kind of application, and the versions of Tycho and Equinox.
+- The execution environments that Eclipse knows. The summary counts other ones as `other`.
+- The `id` of each kind of finding in the table above. The kind `other-launch` is not in the summary, because it does not show a problem with Java 21.
+- The JDK APIs and JVM options that are in the lists of the check. An option has no value. For a class in a package that Java 21 blocks, the summary has only the package, because the list does not have the classes.
+- The names and versions of third-party bundles, if the name matches the list of public vendors. The summary counts all others as "other bundles". A version has only its numbers.
+
+The summary does not use the texts of the full report. It does not name the bundles of the application. This is also true if a bundle has the name of a public vendor, or if the target platform has a copy of it. If a finding is of a kind that nobody permitted, the summary only counts it.
+
+**Read the summary completely before you share it. You decide if you can share it.** The check cannot know what is private for you:
+
+- A private bundle in the target platform can have a name that starts like a public one, for example `org.apache.example`. The summary then shows this name.
+- The versions of the public bundles, or the number of bundles, can be private in your company.
+
+The summary shows the names with the most uses first. It shows at most 8 names in a list, and at most 20 packages or JVM options below each other. In `default-charset` and `locale-data`, a jar in a bundle of the application counts as a third-party bundle.
+
+The list of public vendors is `engine/src/main/resources/com/kk/jreupgrader/check/public-vendors.txt`. The permitted kinds of finding are in `Summary.java`.
 
 ### Tycho applications
 
@@ -296,6 +322,8 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The list of JVM options: tested on macOS with JDK 1.8.0_514 (x86_64) and JDK 21.0.13.1 (arm64 and x86_64). Not tested on Windows. For the options that Java 21 on macOS does not know, we searched its JVM library for Windows. The library does not have their names.
 - JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
 - The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
+- The summary: tests put private markers in a PDE application and in a Tycho application. The markers were in names, versions, option values, settings and damaged files. No marker was in the summary. For a real Eclipse installation with 2,104 bundles, the summary had 97 lines.
+- The list of public vendors: compared with the bundles in one local Maven repository and one Eclipse installation. Bundles of other vendors are only counted.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.
 - Windows with a real application, and Windows 10: not tested. Windows can refuse symbolic links to a normal user. The tests that need links are then skipped, which is also not tested.

@@ -12,8 +12,9 @@ node_modules/
 *migration.json
 *migration.json.bak
 
-# Result of the readiness check: it contains local paths and project names
+# Result of the readiness check: the report contains local paths and project names. A person must read the summary first.
 readiness-report.*
+summary-to-share.txt
 
 # Eclipse files of the Maven modules. Other folders can need their own, so the rules name each module.
 /.project

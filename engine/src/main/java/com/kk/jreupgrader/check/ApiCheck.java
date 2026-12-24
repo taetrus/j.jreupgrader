@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.kk.jreupgrader.check.Fact.Owner;
 import com.kk.pde2tycho.scan.Manifests;
 import com.kk.pde2tycho.scan.TargetBundle;
 
@@ -57,11 +58,16 @@ final class ApiCheck {
 					+ (e.getValue().size() == 1 ? e.getValue().get(0) : "{" + String.join(", ", e.getValue()) + "}"),
 					List.copyOf(users.get(e.getKey())))).toList();
 		}
+
+		List<Fact> facts(Owner owner) {
+			return entrySet().stream().flatMap(e -> e.getValue().stream().map(user -> new Fact(owner, e.getKey()))).toList();
+		}
 	}
 
 	/** What the search found in one bundle. */
 	private static final class Searched {
 
+		final Owner owner;
 		final String name;
 		final String title;
 		final Path file;
@@ -73,16 +79,17 @@ final class ApiCheck {
 		final Set<String> replacements = new HashSet<>();
 		final Map<FindingType, Uses> uses = new EnumMap<>(FindingType.class);
 
-		Searched(String name, String title, Path file) {
-			this(name, title, file, headers(file));
+		Searched(Owner owner, String title, Path file) {
+			this(owner, title, file, headers(file));
 		}
 
 		Searched(MissingBundle bundle) {
-			this(bundle.bsn(), "", null, Map.of("Export-Package", String.join(",", bundle.packages())));
+			this(new Owner(bundle.bsn(), bundle.version(), false), "", null, Map.of("Export-Package", String.join(",", bundle.packages())));
 		}
 
-		private Searched(String name, String title, Path file, Map<String, String> headers) {
-			this.name = name;
+		private Searched(Owner owner, String title, Path file, Map<String, String> headers) {
+			this.owner = owner;
+			this.name = owner.bsn();
 			this.title = title;
 			this.file = file;
 			this.headers = headers;
@@ -156,17 +163,18 @@ final class ApiCheck {
 		BehaviourCheck behaviour = new BehaviourCheck(findings);
 		for (Bundle bundle : application) {
 			Path project = Path.of(bundle.path());
-			Searched searched = new Searched(bundle.name(), "Bundle `" + bundle.name() + "` " + bundle.version(), project);
+			Searched searched = new Searched(new Owner(bundle.name(), bundle.version(), true),
+					"Bundle `" + bundle.name() + "` " + bundle.version(), project);
 			BundleClasses read = BundleClasses.ofProject(project, searched.headers, tycho);
 			check.search(searched, read);
-			behaviour.application(searched.name, searched.title, file(searched), read);
+			behaviour.application(searched.owner, searched.title, file(searched), read);
 		}
 		for (TargetBundle bundle : target) {
-			Searched searched = new Searched(bundle.bsn(),
+			Searched searched = new Searched(new Owner(bundle.bsn(), bundle.version(), false),
 					"Bundle `" + bundle.bsn() + "` " + bundle.version() + " from the target platform", bundle.file());
 			BundleClasses read = BundleClasses.ofTargetBundle(bundle.file(), searched.headers);
 			check.search(searched, read);
-			behaviour.thirdParty(searched.name, read);
+			behaviour.thirdParty(searched.owner, read);
 		}
 		check.report();
 		behaviour.report();
@@ -223,7 +231,7 @@ final class ApiCheck {
 		for (String used : type.members()) {
 			String member = JavaApis.goneOrRefusedMember(used, all);
 			if (member != null) {
-				bundle.add(JavaApis.isRefused(member) ? FindingType.API_REFUSED : gone, member.split("[(:]")[0], user);
+				bundle.add(JavaApis.isRefused(member) ? FindingType.API_REFUSED : gone, JavaApis.withoutType(member), user);
 			}
 		}
 		securityManager(bundle, user, type);
@@ -245,6 +253,7 @@ final class ApiCheck {
 
 	private void report() {
 		List<Use> securityManager = new ArrayList<>();
+		List<Fact> securityManagerFacts = new ArrayList<>();
 		for (Searched bundle : bundles) {
 			missingApis(bundle);
 			report(bundle, FindingType.API_REFUSED, " calls methods that always fail on Java 21.");
@@ -255,13 +264,14 @@ final class ApiCheck {
 			report(bundle, FindingType.SCRIPT_ENGINE_UNKNOWN, " uses script engines, but the check found no name of the"
 					+ " JavaScript engine in these classes. Java 21 does not have a JavaScript engine.");
 			if (bundle.uses.containsKey(FindingType.SECURITY_MANAGER_USED)) {
-				securityManager.add(new Use(bundle.name, List.copyOf(
-						bundle.uses.get(FindingType.SECURITY_MANAGER_USED).get("java/lang/SecurityManager"))));
+				Uses uses = bundle.uses.get(FindingType.SECURITY_MANAGER_USED);
+				securityManager.add(new Use(bundle.name, List.copyOf(uses.get("java/lang/SecurityManager"))));
+				securityManagerFacts.addAll(uses.facts(bundle.owner));
 			}
 		}
 		if (!securityManager.isEmpty()) {
 			findings.add(new Finding(FindingType.SECURITY_MANAGER_USED, count(securityManager.size(), "uses", "use")
-					+ " `SecurityManager` in a way that needs no change.", securityManager));
+					+ " `SecurityManager` in a way that needs no change.", securityManager, securityManagerFacts));
 		}
 		if (!withoutClasses.isEmpty()) {
 			findings.add(new Finding(FindingType.NO_CLASSES, count(withoutClasses.size(), "has", "have")
@@ -276,7 +286,7 @@ final class ApiCheck {
 	/** {@code uses} is null if there is no such problem. */
 	private void add(Searched bundle, FindingType type, String problem, Uses uses) {
 		if (uses != null) {
-			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage()));
+			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage(), uses.facts(bundle.owner)));
 		}
 	}
 
@@ -344,7 +354,8 @@ final class ApiCheck {
 		if (!packages.isEmpty()) {
 			findings.add(new Finding(FindingType.IMPORT_GONE, bundle.title + " imports packages that Java 21 does not have,"
 					+ " and no bundle that the check can read exports them: " + code(packages)
-					+ ". Equinox does not start the bundle." + file(bundle)));
+					+ ". Equinox does not start the bundle." + file(bundle), List.of(),
+					packages.stream().map(p -> new Fact(bundle.owner, p.replace('.', '/') + "/")).toList()));
 		}
 	}
 

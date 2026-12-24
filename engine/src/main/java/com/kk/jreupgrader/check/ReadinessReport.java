@@ -14,14 +14,23 @@ import java.util.stream.Stream;
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.model.Kind;
 import com.kk.pde2tycho.model.Project;
+import com.kk.pde2tycho.scan.TargetBundle;
 
 /**
  * What the readiness check found, in a form for people and a form for programs.
  *
  * @param projectFolders the folder of each project of the application, also if the check could not read it
+ * @param targetBundles  the bundles of the target platform that the check could read
  */
 public record ReadinessReport(ApplicationSource source, List<Path> projectFolders, List<String> equinoxVersions,
-		List<Bundle> bundles, List<Project> otherProjects, List<WayToStart> waysToStart, List<Finding> findings) {
+		List<Bundle> bundles, List<TargetBundle> targetBundles, List<Project> otherProjects, List<WayToStart> waysToStart,
+		List<Finding> findings) {
+
+	/** The name of the file with the summary, which the full report names. */
+	public static final String SUMMARY_FILE = "summary-to-share.txt";
+
+	private static final String PRIVATE = "It has names and paths of the application, and places in its code. Do not share it."
+			+ " For other people, there is a summary in `" + SUMMARY_FILE + "`. Read it completely before you share it.";
 
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
@@ -83,8 +92,13 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		return findings.stream().filter(f -> f.severity() == severity).count();
 	}
 
+	/** The part that the developer can share. All other forms of the report are private. */
+	public String toSummary() {
+		return Summary.of(this);
+	}
+
 	public String toMarkdown() {
-		StringBuilder out = new StringBuilder("# Readiness report\n\n");
+		StringBuilder out = new StringBuilder("# Readiness report\n\n**This report is private.** " + PRIVATE + "\n\n");
 		out.append("- Application: ").append(source.isTycho() ? "Tycho application\n" : "PDE application\n");
 		source.mavenBuilds().forEach(b -> out.append("- Maven build: ").append(code(b.toString())).append('\n'));
 		out.append("- Workspace: ")
@@ -131,6 +145,7 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 
 	public String toJson() {
 		Map<String, Object> root = new LinkedHashMap<>();
+		root.put("private", "This report is private. " + PRIVATE);
 		root.put("applicationType", source.isTycho() ? "tycho" : "pde");
 		root.put("mavenBuilds", source.mavenBuilds().stream().map(Path::toString).toList());
 		root.put("workspace", source.workspace() == null ? null : source.workspace().toString());

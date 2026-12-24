@@ -21,8 +21,9 @@ public final class Main {
 			"        [--maven-repository <folder>]",
 			"      Lists what blocks the upgrade of an application to Java 21. The application is an Eclipse",
 			"      workspace, or the root folder of a Maven build with Tycho. Changes nothing in the application.",
-			"      Writes readiness-report.md and readiness-report.json to the folder of -o, or to the current",
-			"      folder.",
+			"      Writes these files to the folder of -o, or to the current folder:",
+			"        readiness-report.md and readiness-report.json: the full report. It is private.",
+			"        summary-to-share.txt: a short summary. Read it completely before you share it.",
 			"      --workspace is the Eclipse workspace of a Tycho application, to compare the two.",
 			"      --eclipse-home is the Eclipse installation, for a target platform that uses ${eclipse_home}.",
 			"      --maven-repository is the local Maven repository, if it is not the one in the Maven settings.",
@@ -93,13 +94,16 @@ public final class Main {
 		Files.createDirectories(folder.toAbsolutePath());
 		Path text = folder.resolve("readiness-report.md");
 		Path json = folder.resolve("readiness-report.json");
+		Path summary = folder.resolve(ReadinessReport.SUMMARY_FILE);
 		Files.writeString(text, report.toMarkdown());
 		Files.writeString(json, report.toJson());
+		Files.writeString(summary, report.toSummary());
 		out.printf("%d bundle(s). Findings: %d block(s) the upgrade, %d need(s) a change, %d for information.%n",
 				report.bundles().size(), report.count(Severity.BLOCKS), report.count(Severity.NEEDS_CHANGE),
 				report.count(Severity.INFORMATION));
 		out.println("This version does not check everything. See \"Not checked yet\" in the report.");
-		out.println("Wrote " + text + " and " + json);
+		out.println("Wrote " + text + " and " + json + ". They are private.");
+		out.println("Wrote " + summary + ". Read it completely before you share it.");
 	}
 
 	private static Path folderOption(String option, Iterator<String> rest) throws UsageException {
