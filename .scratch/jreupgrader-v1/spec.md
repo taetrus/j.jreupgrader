@@ -140,6 +140,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 
 ### Structure
 
+- **Operating systems:** an upgraded application must always run on macOS. Most real applications also run on Windows. Linux is not a target for desktop applications.
 - **Engine:** a Java 21 command-line program, delivered as one jar. It has all the logic for the readiness check, baseline, plan, rules, verification, commits, resume and undo. Each command gives a result that a program can read. Exit codes follow `pde2tycho`: 0 for success, 1 for failure, 2 for incorrect use.
 - **`pde2tycho`:** its source is copied into this repository as a module of the engine, and this copy becomes the main one. The engine uses it to read Eclipse workspaces and to generate check builds. It is MIT licensed, so its licence notice stays with it. Its launch script and one of its tests depend on its position in the original repository and must be adapted.
 - **Shell:** a thin TypeScript program on Node. It serves the web page, runs the engine's commands, and starts model sessions through the Claude Agent SDK. It has no upgrade logic.
@@ -230,7 +231,7 @@ There are two seams:
 - Changing `javax` packages to `jakarta` when a bundle still provides the `javax` package.
 - Automatic upgrade of several applications that share bundles.
 - Several models in one run, and a separate client for local models.
-- Automated browser tests, and automated tests on Windows.
+- Automated browser tests, and automated upgrades of real applications on Windows. The build and its tests run on Windows in GitHub Actions.
 - Merging, releasing or deploying an upgraded application.
 - An Eclipse plug-in as the user interface.
 

@@ -8,7 +8,7 @@
 
 **Spec:** user story 11
 
-- [ ] The check reads launch configurations, product files, launcher `.ini` files, and start scripts for Windows, macOS and Linux in the application's projects.
+- [ ] The check reads launch configurations, product files, launcher `.ini` files, and start scripts for Windows and macOS in the application's projects.
 - [ ] It finds at least the options that failed in the tests in the spec: `-XX:MaxPermSize`, `-XX:PermSize`, `-XX:+UseConcMarkSweepGC`, `-XX:+UseParNewGC`, `-XX:+AggressiveOpts`, `-Djava.endorsed.dirs` and `-Djava.ext.dirs`.
 - [ ] An option that stops Java 21 blocks the upgrade. An option that only gives a warning, such as `-XX:+PrintGCDetails`, is for information.
 - [ ] A slow test starts the real Java 21 with each option in the list, to prove that the list is correct.
