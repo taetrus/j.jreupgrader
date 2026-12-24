@@ -37,9 +37,9 @@ class SourceCheckTest extends TychoFixture {
 		return project;
 	}
 
-	/** The names in the findings with this id, by the text of the finding. All of them are for information. */
+	/** The names in the findings with this id, by the text of the finding. */
 	Map<String, List<String>> named(String id) throws IOException {
-		findings(id, "information");
+		findings(id, id.equals("source-needs-encoding") ? "needs-change" : "information");
 		Map<String, List<String>> named = new TreeMap<>();
 		Json.asList(json().get("findings")).stream().filter(f -> id.equals(Json.getString(f, "id")))
 				.forEach(f -> named.put(Json.getString(f, "text"),
@@ -57,8 +57,10 @@ class SourceCheckTest extends TychoFixture {
 		check();
 
 		assertEquals(Map.of("Project `com.x.app` has 1 Java source file that is not valid UTF-8, and no explicit encoding for it."
-				+ " A build with Java 21 can stop there or damage the text. Folder: " + project, List.of("src/com/x/A.java")),
-				named("source-not-utf8"));
+				+ " A build with Java 21 can stop there. It can also complete and put U+FFFD in place of characters. The damage is"
+				+ " then in the compiled classes, so no start option can correct it. Set the encoding of the source files in the"
+				+ " project. Folder: " + project, List.of("src/com/x/A.java")), named("source-needs-encoding"));
+		assertEquals(Map.of(), named("source-not-utf8"));
 		assertHas(text(), " - `src/com/x/A.java`\n");
 	}
 
@@ -91,6 +93,7 @@ class SourceCheckTest extends TychoFixture {
 		String end = "`. Folder: " + project;
 		assertEquals(Map.of(start + "ISO-8859-9" + end, List.of("src/com/x/A.java"), start + "windows-1254" + end,
 				List.of("src/com/x/B.java"), start + "UTF-8" + end, List.of("src/com/y/C.java")), named("source-not-utf8"));
+		assertEquals(Map.of(), named("source-needs-encoding"));
 		assertEquals(Map.of(), named("source-encoding-not-set"));
 	}
 
@@ -111,7 +114,7 @@ class SourceCheckTest extends TychoFixture {
 		source(ws.project("tools", "tools"), "src/main/java/A.java", TEXT, TURKISH);
 		check();
 
-		assertEquals(List.of(List.of("src/main/java/A.java")), List.copyOf(named("source-not-utf8").values()));
+		assertEquals(List.of(List.of("src/main/java/A.java")), List.copyOf(named("source-needs-encoding").values()));
 	}
 
 	/** Maven does not read the settings of Eclipse, and Tycho does not use the encoding in build.properties. */
@@ -149,7 +152,7 @@ class SourceCheckTest extends TychoFixture {
 		List<String> unreadable = findings("unreadable-project", "needs-change");
 		assertEquals(1, unreadable.size());
 		assertHas(unreadable.get(0), "Project `tools`: cannot search the Java source files (");
-		assertEquals(1, named("source-not-utf8").size());
+		assertEquals(1, named("source-needs-encoding").size());
 	}
 
 	@Test
@@ -161,7 +164,7 @@ class SourceCheckTest extends TychoFixture {
 		assumeTrue(project.resolve("src/A.java").toFile().setReadable(false), "Windows cannot do this");
 		check();
 
-		assertEquals(List.of(List.of("src/B.java")), List.copyOf(named("source-not-utf8").values()));
+		assertEquals(List.of(List.of("src/B.java")), List.copyOf(named("source-needs-encoding").values()));
 		List<String> unreadable = findings("unreadable-project", "needs-change");
 		assertEquals(2, unreadable.size(), unreadable.toString());
 		assertHas(unreadable.get(0), "build.properties");

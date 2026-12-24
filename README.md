@@ -87,6 +87,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `security-manager-set` | A bundle sets a security manager. Java 21 refuses this without the option `-Djava.security.manager=allow`. |
 | `needs-change` | `equinox-too-old-for-security-manager` | A bundle sets a security manager, but Equinox is older than 3.16.300. Such an Equinox does not start with the option `-Djava.security.manager=allow`. Update Equinox before you add the option. |
 | `needs-change` | `not-compiled` | A bundle of the application has Java source files but no compiled classes, or Eclipse compiled classes with errors. |
+| `needs-change` | `source-needs-encoding` | Java source files are not valid UTF-8, and the project has no explicit encoding for them. A build with Java 21 can stop there or damage the text in the classes. |
 | `needs-change` | `unreadable-classes` | The check could not read a class or a jar in a bundle. |
 | `needs-change` | `equinox-not-found` | The check found no Equinox, so it cannot say if Equinox is new enough. |
 | `needs-change` | `tycho-not-found` | The check did not find the version of Tycho in the Maven build, or in one of its modules. |
@@ -108,7 +109,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `information` | `security-manager-used` | Bundles use `SecurityManager` in a way that still works on Java 21. This is also for Equinox itself, which sets a security manager only if the application asks for it. |
 | `information` | `default-charset` | Calls use the default charset, for example to read a text file. Java 21 uses UTF-8, and Java 8 uses the charset of the system. |
 | `information` | `locale-data` | Calls use locale data to format or parse dates, times or numbers. This data is different in Java 21. |
-| `information` | `source-not-utf8` | Java source files are not valid UTF-8. A build with Java 21 can stop there or damage the text. |
+| `information` | `source-not-utf8` | Java source files are not valid UTF-8, but the project has an explicit encoding for them. |
 | `information` | `source-encoding-not-set` | Projects have Java source files with text outside ASCII, but no explicit encoding. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
@@ -177,6 +178,8 @@ The check also reads the Java source files of all projects, also those for tests
 | Tycho application | `project.build.sourceEncoding` in the POM, or `encoding` in the configuration of `tycho-compiler-plugin`. This can be in `plugins`, in `pluginManagement` or in the execution `default-compile`. |
 
 An encoding that only the Eclipse workspace has is not explicit, because it is not a part of the project.
+
+For a `source-needs-encoding` finding, set the encoding that the files have in one of these settings. The options `-Dfile.encoding=COMPAT` and `-Djava.locale.providers=COMPAT` do not help here, because the damaged text is in the compiled classes.
 
 ### Limits
 

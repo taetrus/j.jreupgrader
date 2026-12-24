@@ -78,7 +78,8 @@ final class SourceCheck {
 		if (encodingMissing) {
 			withoutEncoding.add(new Use(project.name(), List.of()));
 		}
-		notUtf8.forEach((encoding, files) -> findings.add(new Finding(FindingType.SOURCE_NOT_UTF8,
+		notUtf8.forEach((encoding, files) -> findings.add(new Finding(
+				encoding.isEmpty() ? FindingType.SOURCE_NEEDS_ENCODING : FindingType.SOURCE_NOT_UTF8,
 				"Project `" + project.name() + "` has " + (files.size() == 1 ? "1 Java source file that is"
 						: files.size() + " Java source files that are") + " not valid UTF-8" + explain(encoding, files.size() == 1)
 						+ " Folder: " + folder,
@@ -93,7 +94,9 @@ final class SourceCheck {
 	private static String explain(String encoding, boolean one) {
 		String files = one ? "it" : "them";
 		return encoding.isEmpty()
-				? ", and no explicit encoding for " + files + ". A build with Java 21 can stop there or damage the text."
+				? ", and no explicit encoding for " + files + ". A build with Java 21 can stop there. It can also complete and put"
+						+ " U+FFFD in place of characters. The damage is then in the compiled classes, so no start option can"
+						+ " correct it. Set the encoding of the source files in the project."
 				: ". The explicit encoding for " + files + " is `" + encoding + "`.";
 	}
 

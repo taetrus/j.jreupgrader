@@ -25,7 +25,7 @@ ADR 0002 explains why the upgrade keeps the Java 8 behaviour. This list is the w
 
 ### 2026-12-24: result
 
-The command `check` now has four more findings: `default-charset`, `locale-data`, `source-not-utf8` and `source-encoding-not-set`. The README describes them. All checks ran on macOS with JDK 1.8.0_514 and JDK 21.0.13.1.
+The command `check` now has five more findings: `default-charset`, `locale-data`, `source-needs-encoding`, `source-not-utf8` and `source-encoding-not-set`. The README describes them. All checks ran on macOS with JDK 1.8.0_514 and JDK 21.0.13.1.
 
 The candidates for the list of calls came from the Java 8 class library. Each one then ran on both Java versions.
 
@@ -157,3 +157,9 @@ Limits:
 - The report lists what the search cannot find.
 - If a Tycho application has output of Eclipse and of Maven, the check reads the output of Eclipse. It can be older.
 - Not tested: Windows, and an export with PDE that uses `javacDefaultEncoding`.
+
+### 2026-12-24: decision
+
+- A file that is not UTF-8 in a project without an explicit encoding for it now needs a change. The finding is `source-needs-encoding`. It still does not block the upgrade.
+- This replaces the criterion above that all findings of this ticket are for information. The reason is the table "Encoding of source files": Tycho 4.0.13 completed the build and put U+FFFD in the class. No start option can correct this.
+- The finding `source-not-utf8` stays for information. It is now only for files with an explicit encoding.
