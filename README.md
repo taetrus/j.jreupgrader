@@ -151,6 +151,29 @@ Two downloads must use the mirror: Maven itself, and the packages that the build
 
 For the npm packages of the Agent SDK test, see its [README](agent-sdk-test/README.md#packages).
 
+## Work on this repository
+
+Do these steps once in each clone:
+
+1. Turn on the git hooks:
+
+   ```sh
+   git config core.hooksPath .githooks
+   ```
+
+2. Create the file `.git/info/private-words`. Write one word or phrase on each line: names of employers, applications, hosts and people.
+
+The hooks then stop a commit that adds one of these words to a file, a file name or the commit message. Git does not put this list into the repository, because the list would publish the words.
+
+After a change to the readiness check, run it on real bundles:
+
+```sh
+./mvnw verify
+java engine/tools/CheckRealBundles.java <folder> --works <folder>
+```
+
+A folder is an Eclipse workspace, or it contains bundles. You can give several folders in each position. After `--works`, give applications that already work on Java 21, for example an Eclipse installation. A blocker there is a false alarm. The tool also compares the list of APIs with your JDK, and runs the check on damaged files. The exit code is 1 if it finds a problem.
+
 ## Tested and not tested
 
 - Tested on macOS with JDK 21.0.13.1.
@@ -159,5 +182,5 @@ For the npm packages of the Agent SDK test, see its [README](agent-sdk-test/READ
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - A checkout with Windows line endings: tested on macOS.
-- Windows: not tested.
+- Windows: not tested. The GitHub Actions job in `.github/workflows/build.yml` runs the build and the tests on Windows after each push to `master`.
 - A mirror without access to the public repository, or with a login: not tested.

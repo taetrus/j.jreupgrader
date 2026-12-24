@@ -5,8 +5,14 @@ A helper that converts Java 8 OSGi applications to modern Java versions such as 
 ## Build
 
 - `./mvnw verify` builds and tests all Java modules with JDK 21. Tests with the name `*IT` start the packaged engine jar.
+- `./mvnw -B verify -Dtest=CheckTest,MainTest -Dsurefire.failIfNoSpecifiedTests=false -DskipITs` runs single test classes. Without the second option, the build fails in the module that does not have them.
+- After a change to the readiness check, run `engine/tools/CheckRealBundles.java`. It finds false alarms that the tests do not show. The README has the command.
 - `agent-sdk-test/` is a separate npm program. See its README.
 - The Maven Wrapper in the root folder and the templates in `pde2tycho/src/main/resources/templates/wrapper` must be the same. A test compares them.
+
+## Private names
+
+Use neutral names for employers, real applications, hosts and people, in files and in commit messages. Git hooks search for the words in `.git/info/private-words`, but that list cannot have every name. The README has the setup.
 
 ## Workflow
 
@@ -16,6 +22,7 @@ This repo is a trial of mattpocock-skills. Superpowers is off here.
 - I forget which skills exist. You cannot start the ones below, so at the right moment give me the exact command to type, in one line:
   - new idea or feature: `/grill-with-docs`
   - design settled: `/implement` if it fits in one session, otherwise `/to-spec` and then `/to-tickets`
+  - next ticket: `/clear`, and then `/mattpocock-skills:implement <ticket file>`. Each ticket has its own session.
   - feature finished, or the session went badly: `/retro`
   - work moves to another machine, repo or agent: `/handoff`
   - not sure: `/ask-matt`

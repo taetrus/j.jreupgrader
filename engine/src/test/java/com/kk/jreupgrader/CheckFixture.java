@@ -2,10 +2,13 @@ package com.kk.jreupgrader;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -55,6 +58,16 @@ abstract class CheckFixture {
 
 	Map<String, Object> json() throws IOException {
 		return Json.parseObject(Files.readString(reports.resolve("readiness-report.json")));
+	}
+
+	/** Makes a symbolic link. Windows can refuse this to a normal user, and then the test is skipped. */
+	static void link(Path link, Path target) throws IOException {
+		try {
+			Files.createSymbolicLink(link, target);
+		} catch (FileSystemException e) {
+			assumeFalse(File.separatorChar == '\\', () -> "Windows refused a symbolic link: " + e.getMessage());
+			throw e;
+		}
 	}
 
 	void assertHas(String text, String part) {

@@ -228,8 +228,7 @@ class ApiCheckTest extends CheckFixture {
 				+ "<classpathentry kind=\"src\" output=\"bin_test\" path=\"src_test\"/>"
 				+ "<classpathentry kind=\"src\" output=\"bin_it\" path=\"src_it\"/>"
 				+ "<classpathentry kind=\"output\" path=\"bin\"/></classpath>");
-		Files.createSymbolicLink(dir.resolve("bin2"),
-				TestClasses.compile(tmp.resolve("elsewhere"), JAXB.replace("Reader", "Second")));
+		TestClasses.compile(dir.resolve("bin2"), JAXB.replace("Reader", "Second"));
 		TestClasses.compile(dir.resolve("bin_test"), JAXB.replace("Reader", "ReaderTest"));
 		TestWorkspace.write(dir.resolve("src_it/com/x/It.java"), "package com.x; class It { }");
 		check();
@@ -237,6 +236,18 @@ class ApiCheckTest extends CheckFixture {
 		assertEquals(Map.of("javax.xml.bind.{JAXBContext, Unmarshaller}", List.of("com.x.Second")),
 				uses("api-gone", "blocks"));
 		assertEquals(List.of(), findings("not-compiled", "needs-change"));
+	}
+
+	@Test
+	void anOutputFolderCanBeALink() throws IOException {
+		Path dir = ws.bundle("com.x.app", "com.x.app");
+		TestWorkspace.write(dir.resolve(".classpath"),
+				"<classpath><classpathentry kind=\"output\" path=\"bin\"/></classpath>");
+		link(dir.resolve("bin"), TestClasses.compile(tmp.resolve("elsewhere"), JAXB));
+		check();
+
+		assertEquals(Map.of("javax.xml.bind.{JAXBContext, Unmarshaller}", List.of("com.x.Reader")),
+				uses("api-gone", "blocks"));
 	}
 
 	/** For example bundles with only translations. */

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Looks for private words in the lines and file names that this commit adds.
+git diff --cached --no-color --no-ext-diff --text -U0 | grep '^+' | "$(dirname "$0")/private-words.sh" "the staged changes"

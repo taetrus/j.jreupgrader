@@ -85,16 +85,24 @@ class CheckTest extends CheckFixture {
 	}
 
 	@Test
-	void launchGroupsAndSymbolicLinksAreWaysToStart() throws IOException {
+	void aLaunchGroupIsAWayToStart() throws IOException {
+		Path app = bundle("com.x.app", "");
+		TestWorkspace.write(app.resolve("All.launch"),
+				launch("org.eclipse.debug.core.groups.GroupLaunchConfigurationType", ""));
+		check();
+		assertHas(text(), "| All | Launch group | `" + app.resolve("All.launch") + "` |");
+	}
+
+	@Test
+	void theCheckFollowsSymbolicLinksOnce() throws IOException {
 		Path app = bundle("com.x.app", "");
 		Path launches = Files.createDirectory(tmp.resolve("launches"));
-		TestWorkspace.write(launches.resolve("All.launch"),
-				launch("org.eclipse.debug.core.groups.GroupLaunchConfigurationType", ""));
-		Files.createSymbolicLink(app.resolve("linked"), launches);
-		Files.createSymbolicLink(app.resolve("loop"), app);
+		TestWorkspace.write(launches.resolve("Linked.launch"), launch(OSGI, ""));
+		link(app.resolve("linked"), launches);
+		link(app.resolve("loop"), app);
 		check();
 
-		assertHas(text(), "| All | Launch group | `" + app.resolve("linked/All.launch") + "` |");
+		assertHas(text(), "`" + app.resolve("linked/Linked.launch") + "` |");
 		assertEquals(1, Json.asList(json().get("waysToStart")).size());
 		assertEquals(List.of(), findings("unreadable-project", "needs-change"));
 	}
@@ -478,12 +486,19 @@ class CheckTest extends CheckFixture {
 		assertIncorrectUse("the reports cannot go into " + ws.root.toRealPath(), "check", root, "-o", root);
 		assertIncorrectUse("the reports cannot go into " + project.toRealPath(), "check", root, "-o",
 				project.resolve("new/reports").toString());
-		Path link = Files.createSymbolicLink(tmp.resolve("link"), project);
-		assertIncorrectUse("the reports cannot go into " + project.toRealPath(), "check", root, "-o", link.toString());
 		assertFalse(Files.exists(project.resolve("new")));
 
 		Path damaged = bundle("com.x.bad", "This line is not a header\n");
 		assertIncorrectUse("the reports cannot go into " + damaged.toRealPath(), "check", root, "-o", damaged.toString());
+	}
+
+	@Test
+	void theReportsCannotGoIntoTheApplicationThroughALink() throws IOException {
+		Path project = bundle("com.x.app", "");
+		Path link = tmp.resolve("link");
+		link(link, project);
+		assertIncorrectUse("the reports cannot go into " + project.toRealPath(), "check", ws.root.toString(), "-o",
+				link.toString());
 	}
 
 	/** Every file and folder below the root, with the content of each file and the time of its last change. */

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Looks for private words in the commit message.
+"$(dirname "$0")/private-words.sh" "the commit message" < "$1"
