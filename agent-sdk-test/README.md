@@ -127,6 +127,5 @@ The automatic tests use a scripted model on your computer. They do not call a re
 - Tested on macOS with Node.js 22.23.3, npm 10.9.9 and JDK 21.0.13.1.
 - Tested with a Claude Code login (`claude-opus-5-6`) and with a local model server (`openai/gpt-oss-20b`). The results are in ticket 08.
 - Tested with a local npm mirror that forwards each request to the public registry.
-- DeepSeek: not tested.
-- Windows: not tested.
+- Tested with a DeepSeek model on Windows 10, with Node 24.9.0 and an npm mirror: 5 of 5 runs were successful. Ticket 09 in `.scratch/jreupgrader-v1/issues` has the times.
 - A mirror without access to the public registry: not tested.

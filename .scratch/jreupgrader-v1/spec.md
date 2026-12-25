@@ -272,14 +272,27 @@ Equinox, with small test bundles on Java 21:
 - **Target file of a parent POM:** the POM of the application can replace it. Offline builds with Tycho 4.0.13 and 5.0.4 then used only the target file of the application.
 - **Workspace and Maven can disagree:** in `p.osgi.ds`, Maven builds 17 bundles and the Eclipse workspace has 7 of them. The application has 5 product files.
 
-- **Agent SDK:** version 0.3.357 works with Claude and with the local model `openai/gpt-oss-20b`. Each model corrected one small leftover in 5 of 5 sessions. The numbers are in ticket 08.
+- **Agent SDK:** version 0.3.357 works with Claude, with the local model `openai/gpt-oss-20b`, and with a DeepSeek model on Windows 10. Each model corrected one small leftover in 5 of 5 sessions. The numbers are in tickets 08 and 09.
+
+- **JAXB and CORBA for all bundles:** a Java 8 bundle without an import for them works on Java 21 if the option `-Xbootclasspath/a:` gives their jars, and the Eclipse launcher starts Equinox. The bundle does not change. Ticket 09 has the versions and what is not tested.
+
+### First real application
+
+Ticket 09 has the result of the readiness check on Windows 10. Equinox is 3.10.102, so it must be updated first. These results do not agree with the design. The developer must decide about them before the tickets for build steps 3 to 6:
+
+- **Third-party bundles:** 478 of the 547 bundles in the target platform are not from a known public vendor, and most problems are in them. The design takes a newer version from the Maven repository, but such a bundle possibly has none.
+- **Missing imports:** 84 bundles of the target platform use JAXB, `javax.activation` or `javax.transaction` without an import. The first rule for a missing package is to add a bundle that has it. This is not sufficient without an import.
+- **Jars in the bundles of the application:** 4 bundles contain third-party jars that use missing APIs, for example for SOAP and media. The design has no rule for a jar in a bundle.
+- **JavaFX:** the target platform probably has JavaFX 8 two times. The design does not include JavaFX.
+- **Start files outside the modules:** the check also reads folders that are not modules, for example a runtime folder and install packages. All 18 blockers for JVM options came from there. It is not decided how the check finds out which files belong to the application.
+- **Start scripts:** the application has launcher scripts next to its product. The check does not list them as ways to start.
+- **Source files with an incorrect explicit encoding:** 60 files are not valid UTF-8, but the build declares UTF-8. The check gives this only as information.
 
 ### Not tested
 
-- The Agent SDK with DeepSeek. Anthropic does not officially support Claude Code with models that are not Claude.
-- Real applications on Windows, and Windows 10. The build and its tests pass on Windows in GitHub Actions.
-- Builds through a repository mirror, without public internet access. The Maven build and the npm packages of the Agent SDK test were tested only with local mirrors that had public internet access.
-- The Equinox version of the first real application is unknown.
+- Leftovers that are larger than the one in the Agent SDK test, with a model that is not Claude. Anthropic does not officially support Claude Code with such models.
+- An upgrade of a real application on Windows. Only the readiness check ran there.
+- Builds through a repository mirror, without public internet access. The Maven build and the npm packages of the Agent SDK test were tested with local mirrors that had public internet access. On the network of the first real application, both used the mirrors there, but the Maven Wrapper could not download Maven. The installed Maven was used.
 
 ### Assumptions made in this spec
 

@@ -46,4 +46,4 @@ Tests with a scripted model showed these facts:
 - The text of an SDK error contains the reply of the gateway, which can include its address.
 - Claude Code tries a failed request 10 more times by default. `CLAUDE_CODE_MAX_RETRIES` changes this.
 
-Not tested: Windows, DeepSeek, and a mirror without access to the public registry.
+Not tested: a mirror without access to the public registry. Ticket 09 has the result for Windows and DeepSeek.

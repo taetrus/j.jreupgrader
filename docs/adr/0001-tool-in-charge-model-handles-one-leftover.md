@@ -8,4 +8,4 @@ We chose this because the upgrader must also work with weaker models, such as De
 
 - Each run uses one model: the model that Claude Code is configured for. The upgrader does not route between models.
 - A model gets three tries for a leftover. A fix that passes verification becomes one commit. If all tries fail, the change is reverted and the leftover becomes a manual step.
-- Anthropic does not officially support Claude Code with other models. The Agent SDK test in `agent-sdk-test/` worked with a local model, `openai/gpt-oss-20b`. DeepSeek is not tested yet.
+- Anthropic does not officially support Claude Code with other models. The Agent SDK test in `agent-sdk-test/` worked with a local model, `openai/gpt-oss-20b`, and with a DeepSeek model.
