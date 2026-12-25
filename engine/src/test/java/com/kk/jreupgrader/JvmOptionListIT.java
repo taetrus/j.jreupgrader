@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -30,6 +31,9 @@ class JvmOptionListIT extends CheckFixture {
 	private static final String IGNORE = "-XX:+IgnoreUnrecognizedVMOptions";
 	private static final String UNLOCK = "-XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions";
 
+	/** The output of each start, by the options. */
+	private final Map<String, String> outputs = new ConcurrentHashMap<>();
+
 	/** The options that have one of these words in the list. */
 	private static List<String> options(String... words) throws IOException {
 		return Files.readAllLines(LIST).stream().map(line -> line.split(" ")).filter(line -> List.of(words).contains(line[0]))
@@ -43,6 +47,7 @@ class JvmOptionListIT extends CheckFixture {
 		command.add("-version");
 		Process process = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true).start();
 		String output = new String(process.getInputStream().readAllBytes());
+		outputs.put(options, output);
 		if (process.waitFor() != 0) {
 			return "refused";
 		}
@@ -60,6 +65,15 @@ class JvmOptionListIT extends CheckFixture {
 			}
 		}
 		return results;
+	}
+
+	/** Java can also stop for another reason, for example too little memory. So a failure shows the output of Java. */
+	private void assertReportIsCorrect(List<String> lines) throws Exception {
+		Map<String, String> started = started(lines);
+		Map<String, String> reported = reported(lines);
+		assertEquals(List.of(), lines.stream().filter(line -> !started.get(line).equals(reported.get(line)))
+				.map(line -> "\n" + line + "\nJava: " + started.get(line) + ", report: " + reported.get(line) + ", output of Java:\n"
+						+ outputs.get(line)).toList());
 	}
 
 	/** The result that the report has for each of the lines. Each line is in its own script. */
@@ -89,7 +103,7 @@ class JvmOptionListIT extends CheckFixture {
 		assertEquals("accepted", start("-Xmx64m"));
 		List<String> options = options("refused", "unknown", "diagnostic", "experimental", "warning");
 		assertTrue(options.size() > 600, options.size() + " options");
-		assertEquals(started(options), reported(options));
+		assertReportIsCorrect(options);
 	}
 
 	@Test
@@ -99,7 +113,7 @@ class JvmOptionListIT extends CheckFixture {
 			lines.add(IGNORE + " " + option);
 			lines.add(UNLOCK + " " + option);
 		}
-		assertEquals(started(lines), reported(lines));
+		assertReportIsCorrect(lines);
 	}
 
 	/** The report has them as a warning, but Java 21 does not print one. */
