@@ -19,6 +19,7 @@ Use neutral names for employers, real applications, hosts and people, in files a
 This repo is a trial of mattpocock-skills. Superpowers is off here.
 
 - For a new feature, use `/grill-with-docs` in place of plan mode.
+- After the commit of a ticket, ask me to push `master`. Only the build on GitHub tests Windows, and a late push hides which ticket broke it.
 - I forget which skills exist. You cannot start the ones below, so at the right moment give me the exact command to type, in one line:
   - new idea or feature: `/grill-with-docs`
   - design settled: `/implement` if it fits in one session, otherwise `/to-spec` and then `/to-tickets`
