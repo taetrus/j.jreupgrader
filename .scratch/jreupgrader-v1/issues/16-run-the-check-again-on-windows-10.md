@@ -74,7 +74,7 @@ Run all commands in the root folder of this repository.
   mvn -B verify
   ```
 
-  The output has three groups of tests. The last line `Tests run:` of each group must have these numbers: 111 for the module `pde2tycho`, 327 for the module `engine`, and 11 for the tests with the name `*IT`. In GitHub Actions, 4 of the 327 were skipped. This computer can skip more, because Windows can refuse symbolic links to a normal user. `JvmOptionListIT` failed here in the first run. If it fails again, record the options and the output of Java from its message, because the cause is not known.
+  The output has three groups of tests. The last line `Tests run:` of each group must have these numbers: 111 for the module `pde2tycho`, 327 for the module `engine`, and 11 for the tests with the name `*IT`. In GitHub Actions, 4 of the 327 were skipped. This computer can skip more, because Windows can refuse symbolic links to a normal user. `JvmOptionListIT` failed here in the first run. If it fails again, record the options and the output of Java from its message, because the cause is not known. Each test of the engine has a limit of 30 seconds. If a test shows `timed out after 30 seconds`, record its name. This computer is then possibly too slow for the limit.
 
   Done when: you have the numbers of run, failed and skipped tests, and the name and message of each test that failed.
 

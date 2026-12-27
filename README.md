@@ -458,6 +458,8 @@ Do these steps once in each clone:
 
 The hooks then stop a commit that adds one of these words to a file, a file name or the commit message. Git does not put this list into the repository, because the list would publish the words.
 
+Each test of the engine has a time limit of 30 seconds. If a test needs more time, find the reason first. The limit is in `engine/src/test/resources/junit-platform.properties`.
+
 After a change to the readiness check, run it on real bundles:
 
 ```sh
