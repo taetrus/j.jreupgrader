@@ -102,11 +102,14 @@ abstract class CheckFixture {
 		}
 	}
 
-	/** Makes a git repository that tracks these files and folders. */
+	/**
+	 * Makes a git repository that tracks these files and folders. The settings of the computer can turn on the file monitor of
+	 * git, which starts a service for each repository. The tests do not need it.
+	 */
 	static void repository(Path folder, String... tracked) throws IOException {
-		git(folder, "init", "-q");
+		git(folder, "-c", "core.fsmonitor=false", "init", "-q");
 		for (String path : tracked) {
-			git(folder, "add", path);
+			git(folder, "-c", "core.fsmonitor=false", "add", path);
 		}
 	}
 
