@@ -87,7 +87,7 @@ Conclusion for the next steps: the first real application is a heavy Tycho appli
 
 ### Tests on macOS after this result
 
-**Start files outside the modules.** We put a `runtime` folder and an `install` folder with start files into a copy of a small Tycho application. The check reported all of these files. The cause is `notOfTheBuild` in `ReadinessCheck.java`: it uses the nearest folder with a `pom.xml`. For a folder without its own `pom.xml`, this is the root folder of the build. The error is not corrected yet, because the rule for these folders must be decided first.
+**Start files outside the modules.** We put a `runtime` folder and an `install` folder with start files into a copy of a small Tycho application. The check reported all of these files. The cause is `notOfTheBuild` in `ReadinessCheck.java`: it uses the nearest folder with a `pom.xml`. For a folder without its own `pom.xml`, this is the root folder of the build. The error is not corrected yet. The rule is now decided: the check reads only the start files that git tracks, and the launch configurations in `.metadata`.
 
 **JavaFX.** We put `jfxrt.jar` from a Java 8 runtime with JavaFX (Zulu 8.0.514) into a test bundle. For three packages, the summary above has exactly two times the number of uses:
 
@@ -119,11 +119,50 @@ The test bundle was compiled for Java 8 and has no import for JAXB or CORBA. It 
 | 21 | 3.17.200, 3.24.300 | `-Xbootclasspath/a:` with the jars of JAXB 2.3 and GlassFish CORBA 4.2.5 | works | works |
 
 - Without the launcher, a bundle does not find such a class, also on Java 8. If you start the Equinox jar directly, Equinox sets `osgi.compatibility.bootdelegation` to `false`.
-- Not tested: Windows, Equinox 3.10.102, a CORBA call to another process, `javax.xml.soap`, and a bundle that imports JAXB from another bundle at the same time.
+- Not tested: Windows, Equinox 3.10.102, and a CORBA call to another process. The next section has the test of `javax.xml.soap` and of a bundle that imports JAXB from another bundle.
+
+### Test: JAXB from two places
+
+Two bundles exchange JAXB objects on Java 21.0.13.1. Bundle L is compiled for Java 8 and has no import for JAXB. Bundle A is compiled for Java 21 and imports `javax.xml.bind`. The jars of JAXB (jaxb-api 2.3.1, jaxb-impl 2.3.9, javax.activation 1.2.0) are on the boot class path with `-Xbootclasspath/a:`. The Eclipse launcher 1.5.700 started Equinox 3.17.200 on macOS.
+
+| A gets JAXB from | L and A alone | JAXB objects between L and A |
+|---|---|---|
+| a bundle that has JAXB | work | `LinkageError`, and A does not catch the `JAXBException` of L |
+| the system bundle, with `org.osgi.framework.system.packages.extra` in `config.ini` | work | work |
+
+- On Java 8 without the option, the result is the same: it works if A gets JAXB from Java, and it fails if A gets JAXB from a bundle.
+- If the system bundle and another bundle export the package, an import without a version gets the system bundle. An import with a version range gets the other bundle, unless the property also gives a version, for example `javax.xml.bind;version="2.3"`. The result was the same in 5 of 5 runs.
+- jaxb-impl 2.3.3 on the boot class path fails on Java 21 with a `NullPointerException`, because `Unsafe.defineClass` is gone. It works with `-Dcom.sun.xml.bind.v2.bytecode.ClassTailor.noOptimize=true`. jaxb-impl 2.3.9 works without this option.
+- A SOAP message with an attachment works from the boot class path, in a bundle without an import (saaj-impl 1.5.3, javax.xml.soap-api 1.4.0, stax-ex 1.8.3, mimepull 1.9.15).
+- Not tested: Windows, the native launcher, other Equinox versions, a start from Eclipse, and CORBA together with an import.
+
+### Test: extension bundle in place of the boot class path
+
+An extension bundle is a fragment with `Fragment-Host: system.bundle; extension:=framework`. It has the classes of the APIs and exports their packages. The bundles L and A are the same as in the test before. All tests are on macOS with Java 21.0.13.1 and Equinox 3.17.200.
+
+Problems with `-Xbootclasspath/a:`:
+
+- With the command `java`, a relative path starts at the working directory. If the jar is not there, Java gives no message at the start. The first use gives `NoClassDefFoundError`.
+- The native launcher 1.2.800 changes to the folder `Contents/MacOS` first. A path from there worked from 4 different folders.
+
+Results with the extension bundle:
+
+| Start | Settings | Result |
+|---|---|---|
+| Launcher 1.5.700, from a different folder | `osgi.framework.extensions` and `osgi.parentClassloader=fwk` in `config.ini` | JAXB, CORBA and SOAP work without an import. L and A exchange JAXB objects. The same with Equinox 3.24.300. |
+| The same | without `osgi.parentClassloader=fwk` | L fails with `NoClassDefFoundError` |
+| Product of Tycho 4.0.13, native launcher on macOS | the two properties in the `.product` file, with `osgi.framework.extensions=jaxb.impl.ext` (the symbolic name) or `reference:file:jaxb.impl.ext_1.0.0.jar` | works, and the bundle is in `plugins` next to Equinox |
+| PDE 3.13.600, OSGi Framework and Eclipse Application | the extension bundle is selected, and `-Dosgi.parentClassloader=fwk` is a VM argument | works, also if the bundles are in different folders |
+| PDE 3.13.600 | nothing is set | L fails with `NoClassDefFoundError` |
+| PDE 3.13.600, OSGi Framework | a template for `config.ini` | PDE ignores it, so L fails |
+
+- A bundle of the application with `JavaSE-21` and an import for `javax.xml.bind` compiles with Tycho 4.0.13 (Maven 3.9.16) against the extension bundle. Without a bundle that exports the package, the build stops with `Missing requirement`.
+- CORBA 4.2.5 in an extension bundle needs `gmbal-api-only` 4.0.3. With the full `gmbal` 4.0.3, it fails with `UnsupportedOperationException`.
+- Not tested: the product for Windows (it was built, but not started), a product with `org.eclipse.equinox.simpleconfigurator`, a start from the Eclipse window, a target platform from Maven in Eclipse, JAX-WS, one extension bundle with all APIs together, and packages without a version in the extension bundle.
 
 ### Not complete
 
-The tickets for build steps 3 to 6 do not exist yet. The results do not agree with some parts of the design. The spec has a list of the decisions under "First real application".
+The developer decided on 2026-12-27 about the results that did not agree with the design. The spec has the decisions under "First real application". The tickets for the next build steps do not exist yet.
 
 ### Summary to share
 

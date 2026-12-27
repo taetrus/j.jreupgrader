@@ -8,7 +8,7 @@ Terms in this spec have the meaning given in `GLOSSARY.md`. The decisions in `do
 
 I maintain OSGi applications with Swing user interfaces that run on Java 8, and they must run on Java 21. Some are Tycho applications. Some are PDE applications, which I export by hand from Eclipse.
 
-The upgrade of one application touches many places: bundle manifests, compiler settings, the target platform, third-party bundles, launch configurations, start scripts and Eclipse workspace settings. If I miss one, the application can fail in a way that is hard to trace:
+The upgrade of one application touches many places: bundle manifests, compiler settings, the target platform, target bundles, launch configurations, start scripts and Eclipse workspace settings. If I miss one, the application can fail in a way that is hard to trace:
 
 - Bundles stay unresolved because Equinox is too old for Java 21.
 - A bundle becomes active, then fails later because it uses a package that Java no longer provides.
@@ -42,7 +42,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 5. As a developer, I want to see the bundles with the Java version that each one declares, so that I know the size of the work.
 6. As a developer, I want to see each difference between the Maven modules and the workspace projects, so that no bundle is skipped silently.
 7. As a developer, I want to see the Equinox and Tycho versions, and if they support Java 21, so that I know whether they must change.
-8. As a developer, I want to see each use of an API that Java 21 lacks, in my bundles and in third-party bundles, so that I find problems that a start does not show.
+8. As a developer, I want to see each use of an API that Java 21 lacks, in my bundles and in target bundles, so that I find problems that a start does not show.
 9. As a developer, I want to see each use of JDK internals, so that I know where Java 21 blocks access.
 10. As a developer, I want to see code that depends on the default charset or on locale formats, so that I know where behaviour can change silently.
 11. As a developer, I want to see JVM options that Java 21 refuses, so that I know which start scripts would fail.
@@ -66,8 +66,8 @@ A local web page shows the progress, what I must do, what was done and what rema
 ### Plan
 
 25. As a developer, I want one plan that lists all intended changes, so that I can approve them together.
-26. As a developer, I want the plan to list each third-party bundle that will change, with its old and new version and the reason, so that I can check it against my constraints.
-27. As a developer, I want only the third-party bundles that block the upgrade to change, to the lowest version that works, so that the risk stays small.
+26. As a developer, I want the plan to list each target bundle that will change, with its old and new version and the reason, so that I can check it against my constraints.
+27. As a developer, I want only the target bundles that block the upgrade to change, to the lowest version that works, so that the risk stays small. Equinox is an exception: it changes to a version that is tested.
 28. As a developer, I want new versions to come from my configured Maven repository, so that the plan has only versions that I can get.
 29. As a developer, I want the plan to remind me that a bundle shared with an application on Java 8 will no longer run there, so that I do not break the other application.
 30. As a developer, I want to reject the plan with nothing changed, so that it is safe to look at.
@@ -78,7 +78,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 32. As a developer, I want each rule to be its own commit with a clear message, so that I can review or revert one change at a time.
 33. As a developer, I want every bundle to declare and compile for Java 21, so that the application is upgraded and does not only run.
 34. As a developer, I want the project settings in Eclipse and the Maven build to agree on Java 21, so that both give the same result.
-35. As a developer, I want a bundle added when Java no longer provides a package and a bundle with the same package exists, so that my code does not change.
+35. As a developer, I want a bundle added when Java no longer provides a package and a bundle with the same package exists, so that my code does not change. This is an extension bundle if a target bundle in use needs the package without an import.
 36. As a developer, I want the code renamed to the replacement package when no such bundle exists, so that the application still builds.
 37. As a developer, I want Java 8 charset and date behaviour kept, so that the application does not change silently.
 38. As a developer, I want each affected line of code in the report, so that I can correct it properly later.
@@ -136,6 +136,15 @@ A local web page shows the progress, what I must do, what was done and what rema
 78. As the maintainer, I want to add a quirk when a real application shows a new problem, so that the tool gets better with use.
 79. As the maintainer, I want nothing in the repository to name an employer, its applications or its network, so that the repository can become public.
 
+### After the first real application
+
+80. As a developer, I want the check to read only the start files that belong to the application, so that copies in a runtime folder or an install package do not show false blockers.
+81. As a developer, I want the target bundles that are not in use in a separate section, so that they do not block the upgrade.
+82. As a developer, I want launcher scripts listed as start files, so that I know that the upgrade must also change them.
+83. As a developer, I want target bundles that use JAXB, CORBA or SOAP without an import to work without a change, so that I do not maintain private copies of them.
+84. As a developer, I want to accept a problem that nobody can correct when I approve the plan, so that one old call does not block the application forever.
+85. As a developer, I want Equinox updated and compared with the baseline while the application still runs on Java 8, so that I know if a problem comes from Equinox or from Java 21.
+
 ## Implementation Decisions
 
 ### Structure
@@ -149,26 +158,55 @@ A local web page shows the progress, what I must do, what was done and what rema
 ### Readiness check
 
 - It is the first deliverable. It does not start the application and writes only the full report and the summary.
-- The summary names a third-party bundle only if its symbolic name matches a list of known public vendors. All other bundles are only counted, because a target platform can also have private bundles.
+- The summary names a target bundle only if its symbolic name matches a list of known public vendors. All other bundles are only counted, because a target platform can also have private bundles.
+
+- **Start files:** the check reads the start files that git tracks, and the launch configurations in the `.metadata` folder of the workspace. One finding for information names the folders with start files that it did not read. Without git, the check reads all start files, and the report says so.
+- **Launcher scripts:** a script that git tracks is a start file, but not a way to start. The report lists the scripts.
+- **Target bundles that are not in use** are in a separate section and do not block the upgrade.
+- **Source files that are not valid UTF-8, with an explicit encoding of UTF-8:** the finding stays "information". Its text says that the current build probably has the damage already.
+- The report, the summary and the README use the terms of `GLOSSARY.md`. They still say "third-party bundle" for each target bundle.
 
 ### Which bundles belong to an application
 
 - For a Tycho application, the Maven modules decide. For a PDE application, the workspace projects decide. The plan shows each difference.
 - All ways to start an application are upgraded. The developer chooses which ones the tool starts.
+- A target bundle is in use if at least one way to start contains it. A launch configuration that selects all bundles makes all target bundles in use. If Equinox installs another bundle in the baseline, that bundle is in use too.
+
+### Target bundles
+
+- The upgrader does not know who owns a target bundle, and it never changes the contents of one. A target bundle for Java 8 can stay as it is if nothing in it blocks the upgrade.
+- If a target bundle in use blocks the upgrade, the upgrader looks for a newer version in the Maven repository. If there is none that works, it is a manual step.
+- **Changes to the target platform:** only inside the git repositories of the application. The upgrader changes the version in a Maven location, or replaces a jar in a folder that git tracks. For all other locations, also p2, the change is a manual step before the upgrade.
+- **Accepted problems:** the plan lists each use of a missing API that stays, in a target bundle in use or in a jar inside a bundle of the application. The developer accepts it, or stops. The accepted problems are kept with the state of the run, and the final report lists them.
+- **Jars inside the bundles of the application:** if such a jar uses an API that the extension bundle does not have, it is a manual step. The report names the jar, its version if the jar has one, and the calls.
+- **JavaScript engine:** a target bundle that requests it is a manual step in v1.
+
+### Extension bundle
+
+ADR 0003 has the decision and the reasons.
+
+- There is one extension bundle for all applications. It has the Java EE and CORBA APIs that Java 8 had: JAXB, activation, JAX-WS, SOAP, CORBA, and the parts of `javax.annotation` and `javax.transaction` that were in Java 8.
+- It exports the packages without a version. A bundle that imports a version range then gets the package from the same bundle as today.
+- This repository builds it as a Maven module. The developer deploys it once to the Maven repository of the network.
+- The upgrader adds it only if a target bundle in use needs one of the APIs without an import. It adds it to the target platform, the product files and the launch configurations, with the settings from ADR 0003. The bundles of the application then import these APIs, and the extension bundle provides them.
+- If no target bundle needs this, the upgrader adds a normal bundle with the API.
 
 ### Rules
 
 - A rule finds one known problem, changes it, and explains the change. A rule that finds nothing makes no commit. Running a rule twice gives the same result as running it once.
 - The first set of rules covers:
   - the declared execution environment and the compiler settings, in manifests, project settings and Maven builds
-  - Equinox and other third-party bundles that block the upgrade
+  - Equinox and other target bundles that block the upgrade
   - packages that Java no longer provides
   - access to JDK internals
   - JVM options that Java 21 refuses
   - options that keep Java 8 behaviour for charset, locale formats and `SecurityManager`
   - an explicit source encoding, because the compiler assumes UTF-8 since Java 18
   - workspace settings
-- The option for `SecurityManager` stops Equinox older than 3.16.300 from starting. If the application has an older version, the upgrader does not add the option. It warns the developer that Equinox must be updated first. The readiness check gives the same warning.
+- The option for `SecurityManager` stops Equinox older than 3.16.300 from starting. If the application needs the option and has an older version, Equinox must change. The readiness check gives a warning for this.
+- **Equinox comes first:** if Equinox must change, the upgrader changes it to 3.17.200 while the application still runs on Java 8, and compares the result with the baseline. This is the version in the tests of ticket 09. If the application then does not match its baseline, also after three tries of a model, the run stops. It keeps the branch and shows the bundles that differ. The developer can continue or undo. An Equinox that already works stays as it is, but not if the application needs the extension bundle and has a version older than 3.17.200. Such a version is not tested with the extension bundle.
+- **Launcher scripts:** the upgrader adds options only if the script has exactly one `java` command that starts Equinox. It puts them directly after `java`. A script that starts the launcher of the product needs no options, because they are in the product file. All other scripts are a manual step, which shows the options to add. The upgrader removes the options that Java 21 refuses from all scripts of the application. A start with each script is a manual step.
+- **Source files that are not valid UTF-8, with an explicit encoding of UTF-8:** the upgrade does not change them. They are a manual step.
 - The readiness check on the first real application decides which rules are added or come first.
 - Tycho changes only if its version cannot build for Java 21.
 - Our own rules are used, not OpenRewrite. The research found no OSGi support in it, and its prebuilt recipes appear to be restricted for commercial use.
@@ -190,7 +228,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 - An application is upgraded when all five are true:
   1. It builds for Java 21.
   2. The same bundles become active as in the baseline.
-  3. No bundle uses an API that Java 21 lacks and no other bundle provides.
+  3. No bundle in use has a use of an API that Java 21 lacks and no other bundle provides, except in accepted problems.
   4. Each test that passed on Java 8 passes on Java 21.
   5. No exception appears that the upgrade caused.
 - The check build uses the Tycho version that the developer has available, not a fixed version.
@@ -198,14 +236,16 @@ A local web page shows the progress, what I must do, what was done and what rema
 
 ### Build order
 
-1. Readiness check, and the Agent SDK test.
-2. The developer runs both on the first real application and its network.
-3. Quirks application, based on the results.
-4. Baseline, plan, rules, verification, resume and undo.
-5. Model sessions for leftovers.
-6. Web page.
+1. Readiness check, and the Agent SDK test. (Done)
+2. The developer runs both on the first real application and its network. (Done, ticket 09)
+3. Corrections of the readiness check, from the decisions under "First real application".
+4. The developer replaces the folders of jars in the target platform with Maven locations, with the same versions of the bundles. Then the developer runs the check again.
+5. Quirks application and the extension bundle, based on the results.
+6. Baseline, plan, rules, verification, resume and undo.
+7. Model sessions for leftovers.
+8. Web page.
 
-Step 2 can change steps 3 to 6. Make tickets for steps 1 and 2 first.
+Step 4 can change steps 5 to 8. Make tickets only for step 3 now.
 
 ## Testing Decisions
 
@@ -217,7 +257,15 @@ There are two seams:
 2. **The model session.** A test replaces the session with a scripted fake that gives a good fix, a bad fix or no fix. It checks three tries, revert, commit and manual step. No test in the normal group calls a real model.
 
 - **Fast and slow groups:** tests that run a real build or start an application are in a separate, slower group. All other tests stay in the fast group.
-- **Quirks application:** each quirk has an expected result: the check finds it, and the upgrade fixes it or makes it a manual step. Both versions of the application are tested.
+- **Quirks application:** each quirk has an expected result: the check finds it, and the upgrade fixes it or makes it a manual step. Both versions of the application are tested. The first version has a quirk for each rule in the first set, and these from the first real application:
+  1. an old Equinox, and a bundle that sets a security manager
+  2. a target bundle that uses JAXB, CORBA and SOAP without an import
+  3. a bundle of the application that exchanges JAXB objects with the bundle in 2
+  4. a bundle of the application with an old jar that calls `sun.audio`
+  5. a target bundle with a missing API that is not in use
+  6. a folder that git does not track, with copies of the start files
+  7. a launcher script with one `java` command, and one that the upgrader must not change
+  8. a source file that is not valid UTF-8, in a build that declares UTF-8
 - **Acceptance:** v1 is finished when both versions of the quirks application, `g.greet.pde` and `p.osgi.ds` are upgraded on macOS, and one real application is upgraded on Windows 10. Tests use clones, never the original folders.
 - **Prior art:** the `pde2tycho` tests run its commands in-process on small workspaces in a temporary folder, and check exit codes and output. The engine's tests follow the same pattern.
 - The web page is checked by hand in v1.
@@ -232,6 +280,8 @@ There are two seams:
 - Automatic upgrade of several applications that share bundles.
 - Several models in one run, and a separate client for local models.
 - Automated browser tests, and automated upgrades of real applications on Windows. The build and its tests run on Windows in GitHub Actions.
+- Changes to p2 locations of a target platform. The readiness check reads them.
+- Changes to the contents of a target bundle, and new versions of the jars inside a bundle of the application.
 - Merging, releasing or deploying an upgraded application.
 - An Eclipse plug-in as the user interface.
 
@@ -274,22 +324,31 @@ Equinox, with small test bundles on Java 21:
 
 - **Agent SDK:** version 0.3.357 works with Claude, with the local model `openai/gpt-oss-20b`, and with a DeepSeek model on Windows 10. Each model corrected one small leftover in 5 of 5 sessions. The numbers are in tickets 08 and 09.
 
-- **JAXB and CORBA for all bundles:** a Java 8 bundle without an import for them works on Java 21 if the option `-Xbootclasspath/a:` gives their jars, and the Eclipse launcher starts Equinox. The bundle does not change. Ticket 09 has the versions and what is not tested.
+- **JAXB and CORBA for all bundles:** a Java 8 bundle without an import for them works on Java 21 if the option `-Xbootclasspath/a:` gives their jars, and the Eclipse launcher starts Equinox. The bundle does not change. An extension bundle gives the same result and does not depend on the folder of the start. Ticket 09 has the versions and what is not tested.
+- **JAXB from two places:** if two bundles get JAXB from different places, they fail with `LinkageError` when they exchange JAXB objects. This is the same on Java 8.
 
 ### First real application
 
-Ticket 09 has the result of the readiness check on Windows 10. Equinox is 3.10.102, so it must be updated first. These results do not agree with the design. The developer must decide about them before the tickets for build steps 3 to 6:
+Ticket 09 has the result of the readiness check on Windows 10. Some results did not agree with the design. The developer decided about them on 2026-12-27:
 
-- **Third-party bundles:** 478 of the 547 bundles in the target platform are not from a known public vendor, and most problems are in them. The design takes a newer version from the Maven repository, but such a bundle possibly has none.
-- **Missing imports:** 84 bundles of the target platform use JAXB, `javax.activation` or `javax.transaction` without an import. The first rule for a missing package is to add a bundle that has it. This is not sufficient without an import.
-- **Jars in the bundles of the application:** 4 bundles contain third-party jars that use missing APIs, for example for SOAP and media. The design has no rule for a jar in a bundle.
-- **JavaFX:** the target platform probably has JavaFX 8 two times. The design does not include JavaFX.
-- **Start files outside the modules:** the check also reads folders that are not modules, for example a runtime folder and install packages. All 18 blockers for JVM options came from there. It is not decided how the check finds out which files belong to the application.
-- **Start scripts:** the application has launcher scripts next to its product. The check does not list them as ways to start.
-- **Source files with an incorrect explicit encoding:** 60 files are not valid UTF-8, but the build declares UTF-8. The check gives this only as information.
+| Result | Decision |
+|---|---|
+| Equinox is 3.10.102 | Update it first, on Java 8, as a separate step |
+| 478 of the 547 target bundles are not from a known public vendor. The developer owns approximately half of them. This is an estimate. | The upgrader does not need the owner. It does not change the contents of target bundles. |
+| 84 target bundles use JAXB, `javax.activation` or `javax.transaction` without an import, and 50 use CORBA or other removed APIs | An extension bundle gives back the Java EE and CORBA APIs |
+| 4 bundles of the application have third-party jars that use missing APIs | A manual step, or an accepted problem |
+| The target platform probably has JavaFX 8 two times. The developer says that the application does not use it. | Target bundles that are not in use do not block the upgrade |
+| All 18 blockers for JVM options are in folders that git does not track | The check reads only the start files that git tracks, and `.metadata` |
+| The application has launcher scripts next to its product | They are start files, but not ways to start |
+| 60 source files are not valid UTF-8, but the build declares UTF-8 | A manual step. The upgrade does not change them. |
+
+- **Target platform:** it is mainly folders of jars, and the developer is replacing them with Maven locations. It never uses p2. This change must be complete before the upgrade starts.
+- **Equinox 3.10.102 for this change:** it is not on Maven Central under `org.eclipse.platform`, `org.eclipse.tycho` or `org.eclipse.birt.runtime`. If the Maven repository of the network does not have it, the developer must upload the current jar.
+- **Not known:** how many target bundles with a missing API are in use, and how many still have a problem with the extension bundle. The next check shows this.
 
 ### Not tested
 
+- The extension bundle on Windows, with JAX-WS, with all APIs together, and with packages without a version. Test these first when it is built.
 - Leftovers that are larger than the one in the Agent SDK test, with a model that is not Claude. Anthropic does not officially support Claude Code with such models.
 - An upgrade of a real application on Windows. Only the readiness check ran there.
 - Builds through a repository mirror, without public internet access. The Maven build and the npm packages of the Agent SDK test were tested with local mirrors that had public internet access. On the network of the first real application, both used the mirrors there, but the Maven Wrapper could not download Maven. The installed Maven was used.

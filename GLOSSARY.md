@@ -18,6 +18,30 @@ _Avoid_: PDE-built app, Ant build, legacy app
 An application whose bundles are built from the command line by Maven Tycho.
 _Avoid_: Maven app
 
+**Target bundle**:
+A bundle that comes from the target platform and that the application does not build. It can belong to us, to another team or to a third party.
+_Avoid_: Third-party bundle (that is only one of the owners), library, dependency
+
+**Third-party bundle**:
+A target bundle that comes from outside the organization that owns the application.
+_Avoid_: External bundle, vendor bundle
+
+**In use**:
+The state of a target bundle that at least one way to start contains. A target bundle that is not in use does not block the upgrade.
+_Avoid_: Active (that is a state of a bundle in a running application), needed, required
+
+**Extension bundle**:
+The bundle that the upgrader adds to an application to give back the APIs that Java 8 had and Java 21 lacks. All bundles of the application see these APIs, also without an import.
+_Avoid_: Fragment, plug-in, compatibility layer
+
+**Way to start**:
+A product file or a launch configuration that starts the application.
+_Avoid_: Entry point, launcher, start script
+
+**Start file**:
+A file of the application that has the JVM options for a start: each way to start, each `.ini` file and each launcher script.
+_Avoid_: Way to start (a script is not one), launch file
+
 **Workspace**:
 The Eclipse workspace that a developer uses for one application. It refers to the application's projects and holds the workspace settings.
 _Avoid_: Repo, folder
@@ -33,7 +57,7 @@ The change of one application and its workspace settings, in place, from Java 8 
 _Avoid_: Migration (that is the move from PDE to Tycho), modernization, port
 
 **Upgraded**:
-The state of an application that builds for Java 21, matches its baseline when it runs on Java 21, uses no API that Java 21 lacks, and shows no exception that the upgrade caused. An upgraded application no longer runs on Java 8.
+The state of an application that builds for Java 21, matches its baseline when it runs on Java 21, uses no API that Java 21 lacks except in accepted problems, and shows no exception that the upgrade caused. An upgraded application no longer runs on Java 8.
 _Avoid_: Migrated, compatible, done
 
 **Runs on Java 21**:
@@ -67,6 +91,10 @@ _Avoid_: Recipe, fixer, script
 **Leftover**:
 A problem that remains after all rules have run.
 _Avoid_: Residual, unknown error, edge case
+
+**Accepted problem**:
+A use of an API that Java 21 lacks, in a target bundle or in a jar inside a bundle of the application, that stays after the upgrade because the developer accepted it with the plan.
+_Avoid_: Ignored finding, exception, known issue
 
 **Manual step**:
 Work that the upgrader finds but a person must do, such as a check by eye or a change outside the application's projects.
