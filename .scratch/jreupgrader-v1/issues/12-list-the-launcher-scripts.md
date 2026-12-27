@@ -49,7 +49,7 @@ Facts from runs on macOS:
 
 Limits:
 
-- Windows is not tested. The tests run there after the next push to `master`.
+- On Windows, only the tests of the build ran. They passed in GitHub Actions on 2026-12-27. A real application is not tested there.
 - The check does not see a command that the script puts together from parts, or that PowerShell starts through a .NET class.
 - We did not start the scripts.
 - The first real application is not checked again. Its two launcher scripts can show if the result `unknown` is as frequent there. If it is, we must decide about variables before the upgrader can change scripts.

@@ -62,4 +62,4 @@ Limits:
 - The rules for launch configurations come from the source code of PDE 3.10.0 and 3.13.700. We did not compare them with a running Eclipse.
 - The first real application has only a product file, so all of its target bundles are in use until ticket 14.
 - The check does not know the target bundles that the application installs while it runs, or that only a file contains that is not in the list of ways to start.
-- Windows is not tested. The tests run there after the next push to `master`.
+- On Windows, only the tests of the build ran. They passed in GitHub Actions on 2026-12-27. A real application is not tested there.

@@ -71,6 +71,6 @@ For the ticket of the extension bundle:
 
 Limits:
 
-- Windows is not tested. The tests run there after the next push to `master`.
+- On Windows, only the tests of the build ran. They passed in GitHub Actions on 2026-12-27. A real application is not tested there.
 - The numbers are an estimate, because the complete extension bundle does not exist.
 - The first real application is not checked again. Its next check shows the two numbers that the spec needs.

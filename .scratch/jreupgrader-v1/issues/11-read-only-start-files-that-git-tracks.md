@@ -16,7 +16,7 @@
 - [x] An application can use several git repositories, and a project can be in a repository inside another one.
 - [x] If the check cannot ask git, it reads all start files as it does now, and the report says so. This is the case if git is not installed, if a project is not in a git repository, or if git refuses to read the repository. One project without git does not change the result for the other projects.
 - [x] The check still only reads. It does not change the git repository or its index.
-- [ ] File names with spaces and with characters outside ASCII work on macOS and on Windows. (macOS is tested. The test runs on Windows after the next push.)
+- [x] File names with spaces and with characters outside ASCII work on macOS and on Windows.
 - [x] A test has a tracked start file, and an untracked runtime folder with a copy of it, below the root folder of a Tycho build. Only the tracked file has findings.
 - [x] The summary permits the new kind of finding only as a count. It has no folder names.
 - [x] `engine/tools/CheckRealBundles.java` finds no new problem.
@@ -59,6 +59,6 @@ The rest of the findings did not change. A copy of `g.greet.tycho`, which is not
 
 Limits:
 
-- Windows is not tested. The tests run there after the next push to `master`.
+- On Windows, only the tests of the build ran. They passed in GitHub Actions on 2026-12-27. A real application is not tested there.
 - If a repository ignores a folder above all projects, the check reads no start file in the projects. The finding names only the folder that is ignored.
 - The first real application is not checked again.

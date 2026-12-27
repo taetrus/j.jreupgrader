@@ -101,4 +101,4 @@ Limits:
 - A product that Eclipse exported is not tested. The check uses the rules of Tycho for it.
 - The check does not compare the versions of capabilities, or the conditions in a `p2.inf` file.
 - The first real application is not tested with this version.
-- Windows is not tested. The tests run there after the next push to `master`.
+- On Windows, only the tests of the build ran. They passed in GitHub Actions on 2026-12-27. A real application is not tested there.
