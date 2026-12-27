@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.kk.jreupgrader.check.ExtensionBundle.Estimate;
+import com.kk.jreupgrader.check.Fact.OwnerKind;
 import com.kk.jreupgrader.check.LauncherScript.Answer;
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.model.Kind;
@@ -38,6 +40,12 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 	private static final String PRIVATE = "It has names and paths of the application, and places in its code. Do not share it."
 			+ " For other people, there is a summary in `" + SUMMARY_FILE + "`. Read it completely before you share it.";
 
+	/** Change this when the extension bundle is there. */
+	private static final String EXTENSION_BUNDLE = "The extension bundle does not exist yet, so this is an estimate. It will give"
+			+ " back these APIs: JAXB, activation, JAX-WS, SOAP, CORBA, and the parts of `javax.annotation` and `javax.transaction`"
+			+ " that Java 8 had. It will export the packages without a version, which is 0.0.0 in OSGi. So it does not help a"
+			+ " bundle with a mandatory import that needs a higher version, for example `javax.xml.bind;version=\"2.2\"`. Until the extension bundle is there, the severity of the findings does not change.";
+
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
 			"Start files that are not in a project of the application, or that git does not track, for example a start script on a"
@@ -52,7 +60,11 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 					+ " bundle.",
 			"Internal classes that only the Java 8 of one vendor has. The list of APIs comes from OpenJDK.",
 			"Classes that are not in the Java 8 runtime, for example those in `tools.jar`.",
-			"Wrong versions of the packages that bundles import and export. The check compares only the names.",
+			"Wrong versions of the packages that bundles import and export. The check compares only the names. It uses the version of"
+					+ " an import only to decide if the extension bundle helps.",
+			"Other reasons why the extension bundle does not help. Examples are an import with an attribute such as"
+					+ " `bundle-version`, another bundle that exports only a part of the same package, and a class that the jars for"
+					+ " the extension bundle do not have.",
 			"Problems in another version of a target bundle. The check calculates which versions Maven and p2 choose, but"
 					+ " it does not run them.",
 			"Target bundles that the application installs while it runs, or that only a file contains that is not in the list of ways"
@@ -135,6 +147,12 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		NOT_CHECKED_YET.forEach(item -> out.append("- ").append(item).append('\n'));
 		out.append("\n## What the check cannot find\n\nA test of the application on Java 21 must find these problems:\n\n");
 		CANNOT_FIND.forEach(item -> out.append("- ").append(item).append('\n'));
+		out.append("\n## Missing APIs and the extension bundle\n\n").append(EXTENSION_BUNDLE)
+				.append(" Each use of a missing API below says if the extension bundle gives the API back to the bundle. The table"
+						+ " counts only the bundles with a problem that blocks the upgrade or needs a change.\n\n");
+		table(out, List.of("Bundles that miss an API", "Extension bundle is sufficient", "Extension bundle is not sufficient"),
+				List.of(estimate("Target bundles in use", OwnerKind.TARGET_BUNDLE),
+						estimate("Bundles of the application", OwnerKind.BUNDLE_OF_APPLICATION)));
 		out.append("\n## Findings\n");
 		for (Severity severity : Severity.values()) {
 			out.append("\n### ").append(severity.title).append(" (").append(count(severity)).append(")\n\n");
@@ -177,6 +195,11 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		return out.toString();
 	}
 
+	private List<String> estimate(String bundles, OwnerKind kind) {
+		Estimate estimate = ExtensionBundle.estimate(findings, kind);
+		return List.of(bundles, String.valueOf(estimate.sufficient()), String.valueOf(estimate.notSufficient()));
+	}
+
 	public String toJson() {
 		Map<String, Object> root = new LinkedHashMap<>();
 		root.put("private", "This report is private. " + PRIVATE);
@@ -187,9 +210,10 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		root.put("equinoxVersions", equinoxVersions);
 		root.put("notCheckedYet", NOT_CHECKED_YET);
 		root.put("cannotFind", CANNOT_FIND);
+		root.put("extensionBundle", EXTENSION_BUNDLE);
 		root.put("findings", findings.stream()
 				.map(f -> object("id", f.type().id(), "severity", f.severity().id, "inUse", f.inUse(), "text", f.text(), "uses",
-						f.uses().stream().map(u -> object("name", u.name(), "classes", u.classes())).toList()))
+						f.uses().stream().map(u -> use(f.type(), u)).toList()))
 				.toList());
 		root.put("bundles", bundles.stream().map(b -> object("name", b.name(), "version", b.version(),
 				"executionEnvironments", b.executionEnvironments(), "path", b.path())).toList());
@@ -210,8 +234,19 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		for (Finding finding : findings) {
 			out.append("- ").append(finding.text()).append('\n');
 			finding.uses().forEach(use -> out.append("  - ").append(code(use.name()))
-					.append(use.classes().isEmpty() ? "" : " in " + classes(finding.type(), use.classes())).append('\n'));
+					.append(use.classes().isEmpty() ? "" : " in " + classes(finding.type(), use.classes()))
+					.append(!ExtensionBundle.MISSING_APIS.contains(finding.type()) ? ""
+							: use.givenBack() ? " (extension bundle: yes)" : " (extension bundle: no)")
+					.append('\n'));
 		}
+	}
+
+	private static Map<String, Object> use(FindingType type, Use use) {
+		Map<String, Object> out = object("name", use.name(), "classes", use.classes());
+		if (ExtensionBundle.MISSING_APIS.contains(type)) {
+			out.put("extensionBundleGivesBack", use.givenBack());
+		}
+		return out;
 	}
 
 	private static Stream<Map<String, Object>> targetBundles(List<TargetBundle> bundles, boolean inUse) {

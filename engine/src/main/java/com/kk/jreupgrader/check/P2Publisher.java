@@ -219,10 +219,9 @@ final class P2Publisher {
 	/** Adds the bundles or packages that a header needs. */
 	private static void require(String namespace, String header, Added added, List<Requirement> requires) {
 		for (Clause clause : requirements(header, added)) {
-			String text = namespace.equals(P2Unit.BUNDLE) ? clause.attributes().getOrDefault("bundle-version", "0.0.0")
-					: versionText(clause);
-			// The comma of the range is a space, because Manifests removes the separators in a value with quotation marks.
-			VersionRange range = range(text.trim().replaceFirst("\\s+", ","));
+			VersionRange range = namespace.equals(P2Unit.BUNDLE)
+					? headerRange(clause.attributes().getOrDefault("bundle-version", "0.0.0"))
+					: packageRange(clause);
 			clause.names().forEach(name -> requires.add(new Requirement(namespace, name(name), range, isOptional(clause))));
 		}
 	}
@@ -268,6 +267,16 @@ final class P2Publisher {
 	/** The version of a package. Old bundles use the second name. */
 	private static String versionText(Clause clause) {
 		return clause.attributes().getOrDefault("version", clause.attributes().getOrDefault("specification-version", "0.0.0"));
+	}
+
+	/** The versions of a package that a part of the header Import-Package accepts. */
+	static VersionRange packageRange(Clause clause) {
+		return headerRange(versionText(clause));
+	}
+
+	/** The comma of the range is a space, because Manifests removes the separators in a value with quotation marks. */
+	private static VersionRange headerRange(String text) {
+		return range(text.trim().replaceFirst("\\s+", ","));
 	}
 
 	private static VersionRange range(String text) {

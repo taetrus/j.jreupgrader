@@ -72,6 +72,7 @@ The full report has these parts:
 - The version of Equinox in the target platform or in the application.
 - What this version does not check yet.
 - What the check cannot find. Only a test of the application on Java 21 can find these problems.
+- How many bundles miss an API, and for how many of them the extension bundle will be sufficient. See [Extension bundle](#extension-bundle).
 - The findings.
 - The problems in target bundles that are not in use. See [Target bundles in use](#target-bundles-in-use).
 - The bundles of the application, with their versions and the execution environments that they declare.
@@ -138,6 +139,7 @@ The summary helps other people to see which problems an application has. The che
 - The kind of application, and the versions of Tycho and Equinox.
 - The numbers of target bundles in use and not in use. The findings about target bundles that are not in use are in their own section.
 - The execution environments that Eclipse knows. The summary counts other ones as `other`.
+- The numbers of bundles for which the extension bundle will be sufficient or not sufficient. For the second group, the summary has only the APIs that the extension bundle does not give back.
 - The `id` of each kind of finding in the table above. The kind `other-launch` is not in the summary, because it does not show a problem with Java 21.
 - The JDK APIs and JVM options that are in the lists of the check. An option has no value. For a class in a package that Java 21 blocks, the summary has only the package, because the list does not have the classes.
 - The names and versions of target bundles, if the name matches the list of public vendors. The summary counts all others as "other bundles". A version has only its numbers.
@@ -247,11 +249,43 @@ The check searches the compiled classes of the bundles in the application and in
 - If a source file has errors, Eclipse writes a class without the code of the methods with errors. The check cannot search this code, so it adds a `not-compiled` finding. Build the application without errors, and run the check again.
 - The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
 - For a multi-release jar, the check reads the classes that Java 21 uses.
-- For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. In `not-compiled`, it has the start of the error message of Eclipse. The text form shows at most 5 classes for each package, but it shows each place in `default-charset` and `locale-data`. The JSON file has all of them in `uses`.
+- For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. In `import-gone`, it has only the packages. In `not-compiled`, it has the start of the error message of Eclipse. The text form shows at most 5 classes for each package, but it shows each place in `default-charset` and `locale-data`. The JSON file has all of them in `uses`.
 - A target bundle provides an API for another bundle only if it is in use. If only target bundles that are not in use have the API, the finding names them.
 - A target bundle can be missing on this computer. If p2 metadata gives its packages, the check uses them. If not, such a bundle can provide an API that the report shows as missing.
 
 The list of missing APIs is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-apis.txt`. The tool `engine/tools/ApiList.java` makes it from Java 8 and Java 21 runtimes for macOS, Windows and Linux. The comment in the tool shows how to run it.
+
+### Extension bundle
+
+If a target bundle in use needs an API that Java 8 had, but does not import it, the upgrader will add an extension bundle. This bundle gives back JAXB, activation, JAX-WS, SOAP, CORBA, and the parts of `javax.annotation` and `javax.transaction` that Java 8 had. All bundles of the application will then see these APIs, also without an import. `docs/adr/0003-extension-bundle-for-removed-java-apis.md` has the reasons.
+
+**The extension bundle does not exist yet. All information about it is an estimate.** A missing API keeps its severity until the extension bundle is there.
+
+In the findings `api-gone`, `import-gone`, `api-not-imported` and `api-gone-handled`, each API has one of these results:
+
+| Text form | `extensionBundleGivesBack` in the JSON file | Meaning |
+|---|---|---|
+| `extension bundle: yes` | `true` | The extension bundle will give the API back to this bundle. |
+| `extension bundle: no` | `false` | The extension bundle will not have the API, for example `sun.audio`. The result is the same if the bundle cannot use the package from the extension bundle. |
+
+The extension bundle will export its packages without a version. In OSGi, this is the version 0.0.0. If a bundle has a mandatory import that needs a higher version, for example `javax.xml.bind;version="2.2"`, Equinox does not start the bundle. The result is then `no`, also for the fragments of this bundle. An optional or dynamic import with a version does not change the result, because Equinox then finds the class without the import.
+
+The check does not find these reasons why the extension bundle does not help:
+
+- An import has a different attribute, for example `bundle-version` or `bundle-symbolic-name`.
+- Another bundle exports only a part of the same package, and an import uses this bundle.
+- The jars for the extension bundle do not have a class of Java 8. The jars of GlassFish CORBA 4.2.5 do not have 6 of the classes. Ticket 15 in `.scratch/jreupgrader-v1/issues` has their names.
+
+In our tests of the first two reasons, the bundle also did not get the class on Java 8.
+
+The report and the summary have two numbers for the target bundles in use, and two for the bundles of the application:
+
+- The extension bundle is sufficient: it gives back all APIs that the bundle misses.
+- The extension bundle is not sufficient: the bundle also misses other APIs, or only other APIs. The summary lists these APIs. It also lists a package here if a mandatory import needs a version higher than 0.0.0.
+
+These numbers include the findings `api-gone`, `import-gone` and `api-not-imported`. They do not include `api-gone-handled`, because it does not show a problem. They also do not include other problems, for example `jdk-internal-blocked`, `api-refused` or `javascript-engine`. For a jar inside a bundle of the application, the bundle counts.
+
+The list of packages is `engine/src/main/resources/com/kk/jreupgrader/check/extension-bundle-packages.txt`. The build of the extension bundle can use the same list. A test compares it with the list of missing APIs.
 
 ### Code that can behave differently
 
@@ -443,6 +477,9 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The default of `pomDependencies`: read from the classes of Tycho 2.7.5, 4.0.4, 4.0.13, 5.0.3 and 5.0.4. Tycho 3 is not tested.
 - The `subprojects` of Maven 4: tested only with a small application, and not with Maven 4.
 - The search for missing APIs: tested on the compiled classes of the three applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
+- The list of packages for the extension bundle: compared with the Java 8 and Java 21 runtimes on macOS (1.8.0_514 and 21.0.13.1). It has 51 packages. The list of Java 8 packages in Equinox 3.17.200 also has all of them.
+- The rule for imports with a version: tested on macOS and Java 21 with Equinox 3.17.200 and 3.24.300. A small extension bundle exported `javax.xml.bind` without a version, and 8 bundles used one class of it. The 2 bundles with a mandatory import that needs version 2.2 did not start. The other 6 found the class. Java 8 with Equinox 3.17.200, without the extension bundle, gave the same results.
+- The numbers for the extension bundle: tested on a folder with 1,564 jars from a local Maven repository. The check found 875 target bundles there. 9 of them missed an API, and the extension bundle was sufficient for 1 of them. One of the other 8 has an import that needs a version. The complete extension bundle does not exist, so these results are not tested with it.
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - The calls in `default-charset` and `locale-data`: tested on macOS with Java 8 and Java 21, for 159 locales and with the system charset ISO-8859-9. The two `COMPAT` options restored the Java 8 results of these calls, with few exceptions. Ticket 05 in `.scratch/jreupgrader-v1/issues` has the numbers. Windows is not tested.
 - Source files that are not UTF-8: tested with the compilers of Java 21 and of Eclipse (ecj 3.29 and 3.46), and with Tycho 4.0.13. The compiler of Java 21 stops. The compiler of Eclipse and Tycho damage the text and do not stop. The results are the same without an encoding and with the explicit encoding UTF-8. These tests ran on macOS.

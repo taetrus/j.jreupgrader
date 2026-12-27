@@ -475,7 +475,7 @@ class TargetBundlesInUseTest extends ClassesFixture {
 		assertFalse(findings.contains("org.unused"), findings);
 		assertHas(section, "Target bundles in use: 2. Not in use: 1.");
 		assertHas(section, "\n- Target bundle `org.unused` 1.0.0 uses APIs that Java 21 does not have.");
-		assertHas(section, "\n - `sun.misc.BASE64Encoder` in `com.x.Codec`\n");
+		assertHas(section, "\n - `sun.misc.BASE64Encoder` in `com.x.Codec` (extension bundle: no)\n");
 		assertHas(section, "\n- Target bundles that are not in use have calls that use the default charset.");
 	}
 

@@ -327,6 +327,8 @@ Equinox, with small test bundles on Java 21:
 - **Agent SDK:** version 0.3.357 works with Claude, with the local model `openai/gpt-oss-20b`, and with a DeepSeek model on Windows 10. Each model corrected one small leftover in 5 of 5 sessions. The numbers are in tickets 08 and 09.
 
 - **JAXB and CORBA for all bundles:** a Java 8 bundle without an import for them works on Java 21 if the option `-Xbootclasspath/a:` gives their jars, and the Eclipse launcher starts Equinox. The bundle does not change. An extension bundle gives the same result and does not depend on the folder of the start. Ticket 09 has the versions and what is not tested.
+- **Imports with a version:** a small extension bundle exported `javax.xml.bind` without a version. On Java 21 with Equinox 3.17.200 and 3.24.300, a bundle with a mandatory import that needs version 2.2 did not start. Bundles without an import, with an import that accepts version 0.0.0, or with an optional or dynamic import that needs version 2.2 found the class. Java 8 with Equinox 3.17.200, without the extension bundle, gives the same results. Ticket 15 has the table.
+- **Classes for the extension bundle:** the jars of GlassFish CORBA 4.2.5 do not have 6 classes that were in Java 8. They are in `javax.activity`, `org.omg.CosNaming` and `org.omg.PortableServer`. Ticket 15 has the names. The extension bundle needs a different source for them, or it cannot give them back.
 - **JAXB from two places:** if two bundles get JAXB from different places, they fail with `LinkageError` when they exchange JAXB objects. This is the same on Java 8.
 
 ### First real application
@@ -350,7 +352,7 @@ Ticket 09 has the result of the readiness check on Windows 10. Some results did 
 
 ### Not tested
 
-- The extension bundle on Windows, with JAX-WS, with all APIs together, and with packages without a version. Test these first when it is built.
+- The extension bundle on Windows, with JAX-WS, and with all APIs together. Packages without a version are tested only with one class of `javax.xml.bind`. Test these first when it is built.
 - Leftovers that are larger than the one in the Agent SDK test, with a model that is not Claude. Anthropic does not officially support Claude Code with such models.
 - An upgrade of a real application on Windows. Only the readiness check ran there.
 - Builds through a repository mirror, without public internet access. The Maven build and the npm packages of the Agent SDK test were tested with local mirrors that had public internet access. On the network of the first real application, both used the mirrors there, but the Maven Wrapper could not download Maven. The installed Maven was used.

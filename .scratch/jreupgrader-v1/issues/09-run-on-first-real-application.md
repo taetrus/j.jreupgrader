@@ -158,7 +158,7 @@ Results with the extension bundle:
 
 - A bundle of the application with `JavaSE-21` and an import for `javax.xml.bind` compiles with Tycho 4.0.13 (Maven 3.9.16) against the extension bundle. Without a bundle that exports the package, the build stops with `Missing requirement`.
 - CORBA 4.2.5 in an extension bundle needs `gmbal-api-only` 4.0.3. With the full `gmbal` 4.0.3, it fails with `UnsupportedOperationException`.
-- Not tested: the product for Windows (it was built, but not started), a product with `org.eclipse.equinox.simpleconfigurator`, a start from the Eclipse window, a target platform from Maven in Eclipse, JAX-WS, one extension bundle with all APIs together, and packages without a version in the extension bundle.
+- Not tested: the product for Windows (it was built, but not started), a product with `org.eclipse.equinox.simpleconfigurator`, a start from the Eclipse window, a target platform from Maven in Eclipse, JAX-WS, and one extension bundle with all APIs together. Packages without a version in the extension bundle were also not tested here. Ticket 15 has a small test of them.
 
 ### Not complete
 

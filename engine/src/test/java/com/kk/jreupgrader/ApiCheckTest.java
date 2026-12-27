@@ -36,7 +36,7 @@ class ApiCheckTest extends ClassesFixture {
 		assertEquals(Map.of("javax.xml.bind.{JAXBContext, Unmarshaller}", List.of("com.x.Reader")),
 				uses("api-gone", "blocks"));
 		assertHas(text(), "- Bundle `com.x.app` 1.0.0 uses APIs that Java 21 does not have. No bundle that the check can read provides them. File: " + ws.sources.resolve("com.x.app") + "\n"
-				+ " - `javax.xml.bind.{JAXBContext, Unmarshaller}` in `com.x.Reader`\n");
+				+ " - `javax.xml.bind.{JAXBContext, Unmarshaller}` in `com.x.Reader` (extension bundle: yes)\n");
 	}
 
 	@Test
@@ -597,7 +597,7 @@ class ApiCheckTest extends ClassesFixture {
 				.map(name -> JAXB.replace("Reader", name)).toArray(String[]::new));
 		check();
 
-		assertHas(text(), "`com.x.D`, `com.x.E` and 2 more\n");
+		assertHas(text(), "`com.x.D`, `com.x.E` and 2 more (extension bundle: yes)\n");
 		assertEquals(7, uses("api-gone", "blocks").values().iterator().next().size());
 	}
 }

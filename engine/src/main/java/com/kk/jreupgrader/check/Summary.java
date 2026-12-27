@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.kk.jreupgrader.check.ExtensionBundle.Estimate;
 import com.kk.jreupgrader.check.Fact.Owner;
 import com.kk.jreupgrader.check.Fact.OwnerKind;
 
@@ -31,6 +32,15 @@ final class Summary {
 			If it has something private, do not share it. The full report is always private.
 
 			The check does not find each problem. The full report lists what is missing.
+
+			""";
+
+	private static final String EXTENSION_BUNDLE = """
+
+			Missing APIs and the extension bundle
+
+			  The extension bundle does not exist yet, so this is an estimate. It is not sufficient for a bundle
+			  that misses other APIs, or that has a mandatory import with a version higher than 0.0.0.
 
 			""";
 
@@ -99,6 +109,7 @@ final class Summary {
 			summary.findings(severity.title,
 					report.findings().stream().filter(f -> f.inUse() && f.severity() == severity).toList());
 		}
+		summary.extensionBundle(report.findings());
 		summary.findings(ReadinessReport.NOT_IN_USE, report.findingsNotInUse());
 		return summary.out.toString();
 	}
@@ -148,6 +159,26 @@ final class Summary {
 		if (findings.isEmpty()) {
 			line("  None");
 		}
+	}
+
+	private void extensionBundle(List<Finding> findings) {
+		out.append(EXTENSION_BUNDLE);
+		Estimate target = ExtensionBundle.estimate(findings, OwnerKind.TARGET_BUNDLE);
+		Estimate application = ExtensionBundle.estimate(findings, OwnerKind.BUNDLE_OF_APPLICATION);
+		estimate("Target bundles in use", target);
+		estimate("Bundles of the application", application);
+		List<Fact> others = Stream.of(target, application).flatMap(e -> e.others().stream()).toList();
+		if (!others.isEmpty()) {
+			line("");
+			line("  APIs that the extension bundle does not give back:");
+			facts(others);
+		}
+	}
+
+	private void estimate(String bundles, Estimate estimate) {
+		line("  " + bundles + " that miss an API: " + (estimate.sufficient() + estimate.notSufficient()));
+		line("    The extension bundle is sufficient: " + estimate.sufficient());
+		line("    The extension bundle is not sufficient: " + estimate.notSufficient());
 	}
 
 	private void facts(List<Fact> facts) {

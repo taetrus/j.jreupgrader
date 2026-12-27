@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 import com.kk.jreupgrader.check.Fact.Owner;
 import com.kk.jreupgrader.check.Fact.OwnerKind;
 import com.kk.pde2tycho.scan.Manifests;
+import com.kk.pde2tycho.scan.Manifests.Clause;
 import com.kk.pde2tycho.scan.TargetBundle;
 
 /**
@@ -49,7 +50,7 @@ final class ApiCheck {
 		}
 
 		/** One entry for each package, so that a bundle with many uses stays readable. */
-		List<Use> byPackage() {
+		List<Use> byPackage(Predicate<String> givenBack) {
 			Map<String, List<String>> names = new TreeMap<>();
 			Map<String, Set<String>> users = new HashMap<>();
 			forEach((api, classes) -> {
@@ -58,11 +59,12 @@ final class ApiCheck {
 			});
 			return names.entrySet().stream().map(e -> new Use(e.getKey() + "."
 					+ (e.getValue().size() == 1 ? e.getValue().get(0) : "{" + String.join(", ", e.getValue()) + "}"),
-					List.copyOf(users.get(e.getKey())))).toList();
+					List.copyOf(users.get(e.getKey())), givenBack.test(e.getKey()))).toList();
 		}
 
-		List<Fact> facts(Owner owner) {
-			return entrySet().stream().flatMap(e -> e.getValue().stream().map(user -> new Fact(owner, e.getKey()))).toList();
+		List<Fact> facts(Owner owner, Predicate<String> givenBack) {
+			return entrySet().stream().flatMap(e -> e.getValue().stream()
+					.map(user -> new Fact(owner, e.getKey(), givenBack.test(packageOf(e.getKey()))))).toList();
 		}
 	}
 
@@ -123,9 +125,9 @@ final class ApiCheck {
 		}
 
 		/** The packages that must exist. If one of them is missing, Equinox does not start the bundle. */
-		Stream<String> mandatoryImports() {
+		Stream<Clause> mandatoryImports() {
 			return Manifests.clauses(headers.get("Import-Package")).stream()
-					.filter(c -> !"optional".equals(c.attributes().get("resolution:"))).flatMap(c -> c.names().stream());
+					.filter(c -> !"optional".equals(c.attributes().get("resolution:")));
 		}
 
 		/** A jar without a manifest becomes a bundle that exports all of its packages. */
@@ -293,7 +295,7 @@ final class ApiCheck {
 			if (bundle.uses.containsKey(FindingType.SECURITY_MANAGER_USED)) {
 				Uses uses = bundle.uses.get(FindingType.SECURITY_MANAGER_USED);
 				securityManager.add(new Use(bundle.name, List.copyOf(uses.get("java/lang/SecurityManager"))));
-				securityManagerFacts.addAll(uses.facts(bundle.owner));
+				securityManagerFacts.addAll(uses.facts(bundle.owner, givenBack(bundle)));
 			}
 		}
 		if (!securityManager.isEmpty()) {
@@ -313,9 +315,22 @@ final class ApiCheck {
 	/** {@code uses} is null if there is no such problem. */
 	private void add(Searched bundle, FindingType type, String problem, Uses uses) {
 		if (uses != null) {
-			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage(), uses.facts(bundle.owner),
-					bundle.inUse));
+			Predicate<String> givenBack = givenBack(bundle);
+			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage(givenBack),
+					uses.facts(bundle.owner, givenBack), bundle.inUse));
 		}
+	}
+
+	/**
+	 * Decides which packages the bundle will get from the extension bundle. If Equinox does not start the host of a fragment,
+	 * the fragment does not get them too. A host does not need its fragments.
+	 */
+	private Predicate<String> givenBack(Searched bundle) {
+		List<Clause> imports = Stream
+				.concat(Stream.of(bundle),
+						bundles.stream().filter(b -> b.inUse && b.name.equals(bundle.host) && !bundle.name.equals(bundle.host)))
+				.flatMap(Searched::mandatoryImports).toList();
+		return packageName -> ExtensionBundle.givesBack(packageName, imports);
 	}
 
 	/**
@@ -379,16 +394,19 @@ final class ApiCheck {
 
 	/** {@code reported} are the packages that another finding of this bundle already names as missing. */
 	private void missingImports(Searched bundle, Set<String> reported) {
-		Set<String> packages = bundle.mandatoryImports()
+		Set<String> packages = bundle.mandatoryImports().flatMap(c -> c.names().stream())
 				.filter(p -> JavaApis.isGonePackage(p) && !reported.contains(p) && Stream
 						.concat(bundles.stream(), missingBundles.stream()).noneMatch(b -> (b.inUse || b == bundle) && b.exports(p)))
 				.collect(Collectors.toCollection(TreeSet::new));
 		if (!packages.isEmpty()) {
+			Predicate<String> givenBack = givenBack(bundle);
 			String notInUse = bundlesNotInUseThat("export", b -> packages.stream().anyMatch(b::exports));
 			findings.add(new Finding(FindingType.IMPORT_GONE, bundle.title + " imports packages that Java 21 does not have,"
 					+ " and no bundle" + (notInUse.isEmpty() ? "" : " in use") + " that the check can read exports them: "
-					+ code(packages) + ". Equinox does not start the bundle." + notInUse + file(bundle), List.of(),
-					packages.stream().map(p -> new Fact(bundle.owner, p.replace('.', '/') + "/")).toList(), bundle.inUse));
+					+ code(packages) + ". Equinox does not start the bundle." + notInUse + file(bundle),
+					packages.stream().map(p -> new Use(p, List.of(), givenBack.test(p))).toList(),
+					packages.stream().map(p -> new Fact(bundle.owner, p.replace('.', '/') + "/", givenBack.test(p))).toList(),
+					bundle.inUse));
 		}
 	}
 
