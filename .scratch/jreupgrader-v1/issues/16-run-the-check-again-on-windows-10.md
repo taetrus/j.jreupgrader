@@ -4,7 +4,7 @@
 
 **Blocked by:** 10, 11, 12, 13, 14, 15
 
-**Status:** ready-for-agent
+**Status:** ready-for-agent, see [issue #16](https://github.com/taetrus/j.jreupgrader/issues/16)
 
 **Spec:** build order step 4
 

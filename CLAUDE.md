@@ -12,7 +12,7 @@ A helper that converts Java 8 OSGi applications to modern Java versions such as 
 
 ## Private names
 
-Use neutral names for employers, real applications, hosts and people, in files and in commit messages. Git hooks search for the words in `.git/info/private-words`, but that list cannot have every name. The README has the setup.
+Use neutral names for employers, real applications, hosts and people, in files and in commit messages. The same is true for GitHub issues, which the hooks do not see. Git hooks search for the words in `.git/info/private-words`, but that list cannot have every name. The README has the setup.
 
 ## Workflow
 
@@ -23,7 +23,7 @@ This repo is a trial of mattpocock-skills. Superpowers is off here.
 - I forget which skills exist. You cannot start the ones below, so at the right moment give me the exact command to type, in one line:
   - new idea or feature: `/grill-with-docs`
   - design settled: `/implement` if it fits in one session, otherwise `/to-spec` and then `/to-tickets`
-  - next ticket: `/clear`, and then `/mattpocock-skills:implement <ticket file>`. Each ticket has its own session.
+  - next ticket: `/clear`, and then `/mattpocock-skills:implement #<issue number>`. Each ticket has its own session.
   - feature finished, or the session went badly: `/retro`
   - work moves to another machine, repo or agent: `/handoff`
   - not sure: `/ask-matt`
@@ -33,7 +33,7 @@ This repo is a trial of mattpocock-skills. Superpowers is off here.
 
 ### Issue tracker
 
-Issues and specs are local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+Issues are GitHub issues in `taetrus/j.jreupgrader`, which is public. Before you read, create or comment on one, read `docs/agents/issue-tracker.md`. It has the check for private words, and says where the older tickets and the spec are.
 
 ### Triage labels
 

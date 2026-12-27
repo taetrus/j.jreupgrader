@@ -2,7 +2,7 @@
 
 This tool moves Java 8 OSGi applications with Swing user interfaces to Java 21. It is for applications that developers build with Eclipse PDE or with Maven Tycho.
 
-The tool is not complete. The engine has one command, the readiness check for PDE applications and Tycho applications. The plan is in `.scratch/jreupgrader-v1/spec.md`.
+The tool is not complete. The engine has one command, the readiness check for PDE applications and Tycho applications. The plan is in `.scratch/jreupgrader-v1/spec.md`. The open tickets are in the [GitHub issues](https://github.com/taetrus/j.jreupgrader/issues).
 
 | Folder | Contents |
 |---|---|
