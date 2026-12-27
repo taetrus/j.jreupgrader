@@ -241,7 +241,7 @@ ADR 0003 has the decision and the reasons.
 1. Readiness check, and the Agent SDK test. (Done)
 2. The developer runs both on the first real application and its network. (Done, ticket 09)
 3. Corrections of the readiness check, from the decisions under "First real application". (Done, tickets 10 to 15)
-4. The developer runs the check again on the first real application. The target platform can have folders of jars or Maven locations, because the check reads both.
+4. The developer runs the check again on the first real application. The target platform can have folders of jars or Maven locations, because the check reads both. (Ticket 16)
 5. Quirks application and the extension bundle, based on the results.
 6. Baseline, plan, rules, verification, resume and undo.
 7. Model sessions for leftovers.
