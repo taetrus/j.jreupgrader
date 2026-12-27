@@ -51,7 +51,8 @@ final class Summary {
 				FindingType.UNREADABLE_START_FILE, FindingType.UNREADABLE_CLASSES, FindingType.NOT_COMPILED,
 				FindingType.TYCHO_NOT_TESTED, FindingType.NO_CLASSES, FindingType.API_PROVIDED, FindingType.API_GONE_HANDLED,
 				FindingType.SCRIPT_ENGINE_UNKNOWN, FindingType.SECURITY_MANAGER_USED, FindingType.DEFAULT_CHARSET,
-				FindingType.LOCALE_DATA, FindingType.JVM_OPTION_WARNING, FindingType.MAVEN_BUILD);
+				FindingType.LOCALE_DATA, FindingType.JVM_OPTION_WARNING, FindingType.BUNDLES_IN_USE_NOT_KNOWN,
+				FindingType.MAVEN_BUILD);
 		permit("bundle", FindingType.TARGET_BUNDLES_MISSING);
 		permit("file", FindingType.SOURCE_NEEDS_ENCODING, FindingType.SOURCE_NOT_UTF8);
 		permit("project", FindingType.SOURCE_ENCODING_NOT_SET, FindingType.OTHER_FOLDER_IN_WORKSPACE, FindingType.ONLY_IN_MAVEN,
@@ -95,8 +96,10 @@ final class Summary {
 		Summary summary = new Summary(report);
 		summary.application(report);
 		for (Severity severity : Severity.values()) {
-			summary.findings(severity, report.findings().stream().filter(f -> f.severity() == severity).toList());
+			summary.findings(severity.title,
+					report.findings().stream().filter(f -> f.inUse() && f.severity() == severity).toList());
 		}
+		summary.findings(ReadinessReport.NOT_IN_USE, report.findingsNotInUse());
 		return summary.out.toString();
 	}
 
@@ -107,9 +110,13 @@ final class Summary {
 		}
 		line("Equinox: " + versions(report.equinoxVersions()));
 		line("Bundles of the application: " + report.bundles().size() + environments(report.bundles()));
-		long known = report.targetBundles().stream().filter(b -> isPublic(b.bsn())).count();
-		line("Target bundles: " + report.targetBundles().size() + " (known public vendors: " + known + ", other bundles: "
-				+ (report.targetBundles().size() - known) + ")");
+		int inUse = report.targetBundles().size();
+		int notInUse = report.notInUse().size();
+		long known = Stream.concat(report.targetBundles().stream(), report.notInUse().stream()).filter(b -> isPublic(b.bsn()))
+				.count();
+		line("Target bundles: " + (inUse + notInUse) + " (known public vendors: " + known + ", other bundles: "
+				+ (inUse + notInUse - known) + ")");
+		line("Target bundles in use: " + inUse + ", not in use: " + notInUse);
 		line("Projects that are not bundles: " + report.otherProjects().size());
 		line("Ways to start: " + report.waysToStart().size());
 		int scripts = report.launcherScripts().size();
@@ -117,9 +124,9 @@ final class Summary {
 				: " (exactly one java command that starts Equinox: " + report.scriptsWithOneStart() + ")"));
 	}
 
-	private void findings(Severity severity, List<Finding> findings) {
+	private void findings(String title, List<Finding> findings) {
 		line("");
-		line(severity.title + " (" + findings.size() + ")");
+		line(title + " (" + findings.size() + ")");
 		line("");
 		Map<FindingType, List<Finding>> kinds = new EnumMap<>(FindingType.class);
 		findings.forEach(f -> kinds.computeIfAbsent(f.type(), t -> new ArrayList<>()).add(f));

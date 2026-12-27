@@ -73,6 +73,7 @@ The full report has these parts:
 - What this version does not check yet.
 - What the check cannot find. Only a test of the application on Java 21 can find these problems.
 - The findings.
+- The problems in target bundles that are not in use. See [Target bundles in use](#target-bundles-in-use).
 - The bundles of the application, with their versions and the execution environments that they declare.
 - The ways to start the application: launch configurations, launch groups and product files.
 - The launcher scripts of the application, with the `java` commands in each one. See [Launcher scripts](#launcher-scripts).
@@ -80,15 +81,15 @@ The full report has these parts:
 
 A report without a blocker does not show that the application is ready for Java 21. The sections "Not checked yet" and "What the check cannot find" of the report list what is missing. In the JSON file, these lists are `notCheckedYet` and `cannotFind`.
 
-A completed check has the exit code 0, also if it finds a problem that blocks the upgrade. To find such a problem in a program, read `severity` in the JSON file.
+A completed check has the exit code 0, also if it finds a problem that blocks the upgrade. To find such a problem in a program, read `severity` and `inUse` of each finding in the JSON file. A finding blocks the upgrade only if `severity` is `blocks` and `inUse` is `true`.
 
 A target bundle is a bundle of the target platform that the application does not build. It can belong to your organization or to a third party. The check does not know who owns it. If the target platform has an exported copy of a bundle of the application, the check counts the copy as a target bundle.
 
 | Severity | `id` in the JSON file | Meaning |
 |---|---|---|
 | `blocks` | `equinox-too-old` | Equinox is lower than 3.13.0, the lowest version that worked in our tests with bundles for Java 21. |
-| `blocks` | `api-gone` | A bundle uses classes, methods or fields that Java 21 does not have. The check found no other bundle that provides them. |
-| `blocks` | `import-gone` | A bundle imports a package that Java 21 does not have. The check found no other bundle that exports it. Equinox does not start such a bundle. |
+| `blocks` | `api-gone` | A bundle uses classes, methods or fields that Java 21 does not have. The check found no other bundle in use that provides them. |
+| `blocks` | `import-gone` | A bundle imports a package that Java 21 does not have. The check found no other bundle in use that exports it. Equinox does not start such a bundle. |
 | `blocks` | `jvm-option-refused` | A start file has JVM options that stop Java 21 from starting. Examples are `-XX:MaxPermSize` and `-Djava.ext.dirs`. |
 | `needs-change` | `api-not-imported` | Another bundle provides the missing classes, but the bundle that uses them does not import the package and does not require the other bundle. Equinox then does not find them. |
 | `needs-change` | `api-refused` | A bundle calls a method that Java 21 has, but that always fails. Examples are `stop`, `suspend` and `resume` of `java.lang.Thread`. |
@@ -125,6 +126,7 @@ A target bundle is a bundle of the target platform that the application does not
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
 | `information` | `start-files-not-read` | Folders have start files that git does not track. The check does not read these files. |
 | `information` | `start-files-without-git` | The check could not ask git about the start files in these folders. A finding can thus be about a copy that does not belong to the application. The text gives the reason. |
+| `information` | `bundles-in-use-not-known` | The check does not know which target bundles are in use, so it treats all of them as in use. The text gives the reason, and the start file if there is one. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
 | `information` | `maven-build` | Bundles have a `pom.xml`, but no build with Tycho has them as modules. The finding is also for modules that are only in a Maven profile, and for profiles that the check does not read. It can also be for a workspace with more than one Maven build. |
 
@@ -134,6 +136,7 @@ The summary helps other people to see which problems an application has. The che
 
 - Counts, for example of bundles, findings and launcher scripts.
 - The kind of application, and the versions of Tycho and Equinox.
+- The numbers of target bundles in use and not in use. The findings about target bundles that are not in use are in their own section.
 - The execution environments that Eclipse knows. The summary counts other ones as `other`.
 - The `id` of each kind of finding in the table above. The kind `other-launch` is not in the summary, because it does not show a problem with Java 21.
 - The JDK APIs and JVM options that are in the lists of the check. An option has no value. For a class in a package that Java 21 blocks, the summary has only the package, because the list does not have the classes.
@@ -175,6 +178,34 @@ Build the application before you run the check, so that these files are there. I
 
 The check finds the local Maven repository in `.mvn/maven.config` or in `.m2/settings.xml` in your home folder. The default is `.m2/repository`. To use a different one, add `--maven-repository <folder>`.
 
+### Target bundles in use
+
+A target platform can have bundles that the application does not start. A problem in such a bundle does not block the upgrade. A target bundle is in use if at least one way to start contains it. The report has the problems in all other target bundles in the section "Problems in target bundles that are not in use". The numbers of findings that block the upgrade, need a change or are for information do not include them.
+
+In the JSON file, each finding has `inUse`. It is `false` only for a finding about target bundles that are not in use. The list `targetBundles` has each target bundle that the check could read, also with `inUse`.
+
+The check reads the list of bundles in each launch configuration, also in the format of old Eclipse versions:
+
+- If the list names a version of a bundle, only this version is in use. If it names no version, or a version that the target platform does not have, each version of the bundle is in use.
+- A bundle that the list takes from the workspace is not a target bundle. If the application has no project with this name, the target bundle with the name is in use.
+- `org.eclipse.equinox.launcher` and `org.eclipse.osgi` are always in use, also if the list does not have them. Eclipse can add more bundles to an Eclipse Application launch from an old version of Eclipse. The check treats all of them as in use: `org.eclipse.equinox.app`, `org.eclipse.equinox.common`, `org.eclipse.equinox.preferences`, `org.eclipse.equinox.registry`, `org.eclipse.core.jobs` and `org.eclipse.core.contenttype`.
+- A launch group contains what its launch configurations contain. The check reads them as ways to start.
+
+In these cases, the check does not know which target bundles are in use. All target bundles are then in use, and the finding `bundles-in-use-not-known` gives the reason:
+
+- The application has a product file. This version does not read the bundles of a product file.
+- A launch configuration selects all bundles, or it selects features.
+- A launch configuration lets Eclipse add the required bundles at the start.
+- A launch configuration has its own `config.ini` file, or it has no list of bundles.
+- The arguments of a launch configuration can replace its list. These are `-configuration` and `-Dosgi.bundles`.
+- A launch group starts a launch configuration that is not one of the ways to start in the report, for example a JUnit test.
+- The check could not read a start file.
+- The check found no way to start the application.
+
+A finding for several bundles, for example `default-charset` or `no-classes`, is there one time for the bundles in use and one time for the others. Only the versions of Equinox in use can cause `equinox-several-versions` and `equinox-too-old-for-security-manager`.
+
+A target bundle can be missing on this computer. If the target platform gets it from Maven, the check does not know the name of the bundle, so the bundle is in use. It is the same for a jar without a manifest, if the target file gives a name to the bundle that Eclipse makes from it. The list `targetBundles` does not have the missing bundles. The finding `target-bundles-missing` names them, and it also has `inUse`.
+
 ### Search for missing APIs
 
 The check searches the compiled classes of the bundles in the application and in the target platform. It also searches the jars inside the bundles. It reads the classes as data and does not load them.
@@ -186,6 +217,7 @@ The check searches the compiled classes of the bundles in the application and in
 - The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
 - For a multi-release jar, the check reads the classes that Java 21 uses.
 - For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. In `not-compiled`, it has the start of the error message of Eclipse. The text form shows at most 5 classes for each package, but it shows each place in `default-charset` and `locale-data`. The JSON file has all of them in `uses`.
+- A target bundle provides an API for another bundle only if it is in use. If only target bundles that are not in use have the API, the finding names them.
 - A target bundle can be missing on this computer. If p2 metadata gives its packages, the check uses them. If not, such a bundle can provide an API that the report shows as missing.
 
 The list of missing APIs is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-apis.txt`. The tool `engine/tools/ApiList.java` makes it from Java 8 and Java 21 runtimes for macOS, Windows and Linux. The comment in the tool shows how to run it.
@@ -196,7 +228,7 @@ Some code builds and starts on Java 21, but gives another result. The upgrade ke
 
 - For a bundle of the application, the finding has each place, for example `com.example.Reader:12`. The number is the line in the source file. If the class has no line numbers, the finding has only the class.
 - The name of a constructor starts with `new`, for example `new java.io.FileReader`.
-- For target bundles, and for jars inside bundles of the application, the finding has only the number of calls.
+- For target bundles, and for jars inside bundles of the application, the finding has only the number of calls. Target bundles that are not in use have their own finding.
 - A call that gives the charset is not a finding. If the code sets the charset later, for example with `setEncoding`, the call is a finding.
 - A call that gives the locale is a finding, because Java 21 has other data for the same locale.
 - For an object that formats, for example a `SimpleDateFormat`, the finding is the line that makes the object.
@@ -308,6 +340,8 @@ This version has these limits:
 - It does not read the filters in the target platform configuration of Tycho. It adds a finding.
 - It does not read the mirrors in the Maven settings. If Maven uses a mirror for a p2 site, the check can fail to find the metadata of the site. The report then says so.
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It also does not read a target platform file that another one refers to. It adds a finding for each of these.
+- It does not read which bundles a product file, a `config.ini` file or a feature contains. If the application starts with one of them, all target bundles are in use.
+- It does not know the target bundles that the application installs while it runs, or that only a file contains that is not in the list of ways to start. Examples are a script with its own `config.ini` file, and a launch configuration of another type. The report can say that these bundles are not in use.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
 - It searches for JVM options only in the files of the table above. It does not search other files that can have them, for example `pom.xml`, `.mvn/jvm.config` and `Info.plist`.
 - It does not find an option that Java 21 refuses only because of its value, for example `-Xss` with a small size.
@@ -383,9 +417,10 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The list of JVM options: tested on macOS with JDK 1.8.0_514 (x86_64) and JDK 21.0.13.1 (arm64 and x86_64), and on Windows with JDK 21.0.13. The test `JvmOptionListIT` failed on one computer with Windows 10 and JDK 21.0.2. In the test, Java did not start with 7 options that only give a warning on macOS, also with JDK 21.0.2. One of them, `-XX:+PrintGC`, was then started alone on the same computer, and Java gave only the warning. So the list is correct for this option. The cause of the failure in the test is not known. Java 8 on Windows is not tested. For the options that Java 21 on macOS does not know, we searched its JVM library for Windows. The library does not have their names.
 - JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
 - The start files that git tracks: tested on macOS with git 2.56.1. The tests have names with spaces and with characters outside ASCII, and a repository inside another one. They also have a computer without git, and a repository that git refuses. On a copy of a real application, we added a runtime folder and an install folder with start files. Before this rule, the report had 3 blockers from these copies. Now it has none. Windows is not tested yet for this rule.
+- The target bundles in use: the rules for launch configurations come from the source code of PDE 3.10.0 and 3.13.700. We did not compare them with a running Eclipse. On macOS, a separate script read 48 real launch configurations and applied the same rules. For each one, its result was the same as in the report. 7 have a list of bundles that the check can use, and 3 of these are in the old format. For 9 others, the check does not know the bundles, and the reason was the same too. 32 are not a way to start, for example JUnit tests. That the arguments replace the list was tested with Equinox 3.24.200. We also used one of the lists with the 2,104 bundles of an Eclipse installation as the target platform. 13 bundles were in use. Windows is not tested yet for this rule.
 - The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
 - The list of launcher scripts: tested on macOS with 129 real scripts, for example from Gradle, Ant, Kotlin and the Maven Wrapper. The check did not search 3 of them, because they start a different program. The result was never `yes`. Each script that starts Equinox has the name of the jar in a variable, so the result is `unknown`. We also added a command that starts Equinox to the end of a copy of each script. The check gave the result `yes` for this command in each of the 126 scripts that it searched. We did not start the scripts. Windows is not tested yet for this list.
-- The summary: tests put private markers in a PDE application and in a Tycho application. The markers were in names, versions, option values, settings and damaged files. No marker was in the summary. For a real Eclipse installation with 2,104 bundles, the summary had 97 lines.
+- The summary: tests put private markers in a PDE application and in a Tycho application. The markers were in names, versions, option values, settings and damaged files. No marker was in the summary. For a real Eclipse installation with 2,104 bundles, the summary had 104 lines.
 - The list of public vendors: compared with the bundles in one local Maven repository and one Eclipse installation. Bundles of other vendors are only counted.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.

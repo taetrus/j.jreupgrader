@@ -23,6 +23,13 @@ record OsgiVersion(int major, int minor, int micro, String qualifier, String tex
 				m.group(4) == null ? "" : m.group(4), text) : null;
 	}
 
+	/** True for 1.0 and 1.0.0, but not for two different qualifiers. */
+	static boolean isSame(String a, String b) {
+		OsgiVersion first = parse(a);
+		OsgiVersion second = parse(b);
+		return first == null || second == null ? a.equals(b) : WITH_QUALIFIER.compare(first, second) == 0;
+	}
+
 	private static int number(String digits) {
 		return digits == null ? 0 : Integer.parseInt(digits);
 	}

@@ -1,6 +1,7 @@
 package com.kk.jreupgrader.check;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -12,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -34,10 +36,15 @@ final class TargetPlatform {
 	private static final int ALL = Integer.MAX_VALUE;
 	private static final String EQUINOX = "org.eclipse.osgi";
 
+	/** The name that m2e gives to a bundle from a jar without a manifest, if the target file has no other name. */
+	private static final String DEFAULT_NAME = "wrapped.${mvnGroupId}.${mvnArtifactId}";
+
 	/** What to do with a jar that has no manifest of a bundle. Tycho 4.0.13 and 5.0.4 do the same. */
 	enum PlainJar {
 		/** Make a bundle from it that exports all of its packages. */
 		WRAP,
+		/** The same, but the target file gives the bundle a name, which the check does not read. */
+		WRAP_WITH_OTHER_NAME,
 		/** Leave it out. */
 		IGNORE,
 		/** Tycho stops with an error, so the report needs a finding. */
@@ -47,6 +54,7 @@ final class TargetPlatform {
 	private final LocalMaven maven;
 	private final P2Sites sites;
 	private final Map<Path, TargetBundle> bundles = new LinkedHashMap<>();
+	private final Set<TargetBundle> withOtherName = new HashSet<>();
 
 	/** Bundles with a known version that are not on this computer, by the name that the report has for them. */
 	private final Map<String, MissingBundle> missing = new LinkedHashMap<>();
@@ -76,6 +84,11 @@ final class TargetPlatform {
 	/** The bundles that the check can read. */
 	List<TargetBundle> bundles() {
 		return List.copyOf(bundles.values());
+	}
+
+	/** The bundles that can have a different name in a launch configuration. */
+	Set<TargetBundle> bundlesWithOtherName() {
+		return Set.copyOf(withOtherName);
 	}
 
 	List<MissingBundle> missing() {
@@ -161,7 +174,7 @@ final class TargetPlatform {
 		Path file = sites.bundle(id, version);
 		if (file == null) {
 			if (selected.test(new TargetBundle(null, id, version))) {
-				missing.put(id + " " + version, new MissingBundle(id, version, packages));
+				missing.put(id + " " + version, new MissingBundle(id, version, packages, true));
 			}
 		} else {
 			add(file, PlainJar.REPORT, id, version);
@@ -181,9 +194,22 @@ final class TargetPlatform {
 		};
 		String scopes = location.getAttribute("includeDependencyScopes") + "," + oldScope;
 		addArtifacts(dependencies, depth, Set.of(scopes.split("[,\\s]+")), switch (location.getAttribute("missingManifest")) {
-			case "generate" -> PlainJar.WRAP;
+			case "generate" -> hasOtherName(location) ? PlainJar.WRAP_WITH_OTHER_NAME : PlainJar.WRAP;
 			case "ignore" -> PlainJar.IGNORE;
 			default -> PlainJar.REPORT;
+		});
+	}
+
+	/** The target file can have instructions in the form of a properties file. m2e then does not use its default ones. */
+	private static boolean hasOtherName(Element location) {
+		return Pom.find(location, "instructions").map(Element::getTextContent).filter(text -> !text.isBlank()).anyMatch(text -> {
+			Properties instructions = new Properties();
+			try {
+				instructions.load(new StringReader(text));
+			} catch (IOException | IllegalArgumentException e) {
+				return true;
+			}
+			return !DEFAULT_NAME.equals(instructions.getProperty("Bundle-SymbolicName"));
 		});
 	}
 
@@ -235,10 +261,11 @@ final class TargetPlatform {
 		}
 		Path jar = maven.file(artifact.groupId(), artifact.artifactId(), artifact.version(), artifact.fileEnding(".jar"));
 		if (!Files.isRegularFile(jar)) {
-			missing.put(artifact.coordinates(), new MissingBundle(artifact.artifactId(), artifact.version(), Set.of()));
+			missing.put(artifact.coordinates(), new MissingBundle(artifact.artifactId(), artifact.version(), Set.of(), false));
 			return;
 		}
-		add(jar, plain, "wrapped." + artifact.groupId() + "." + artifact.artifactId(), artifact.version());
+		add(jar, plain, DEFAULT_NAME.replace("${mvnGroupId}", artifact.groupId()).replace("${mvnArtifactId}",
+				artifact.artifactId()), artifact.version());
 	}
 
 	/** {@code name} and {@code version} are only for a jar that has no manifest of a bundle. */
@@ -249,13 +276,16 @@ final class TargetPlatform {
 			if (bsn == null && plain == PlainJar.REPORT) {
 				unreadable.add("Target jar " + file + " is not a bundle, so the check did not search it");
 			}
-			if (bsn == null && plain != PlainJar.WRAP) {
+			if (bsn == null && plain != PlainJar.WRAP && plain != PlainJar.WRAP_WITH_OTHER_NAME) {
 				return;
 			}
 			TargetBundle bundle = bsn == null ? new TargetBundle(file, name, version)
 					: new TargetBundle(file, bsn, headers.getOrDefault("Bundle-Version", "0.0.0").trim());
 			if (selected.test(bundle)) {
 				bundles.put(file, bundle);
+				if (bsn == null && plain == PlainJar.WRAP_WITH_OTHER_NAME) {
+					withOtherName.add(bundle);
+				}
 			}
 		} catch (IOException e) {
 			unreadable.add("Target jar " + file + " unreadable (" + e.getMessage() + ")");
@@ -277,24 +307,31 @@ final class TargetPlatform {
 		}
 	}
 
-	void report(List<Finding> findings) {
+	void report(BundlesInUse inUse, List<Finding> findings) {
 		unreadable.forEach(text -> findings.add(new Finding(FindingType.UNREADABLE_TARGET_PLATFORM, text + ".")));
-		if (!missing.isEmpty()) {
-			findings.add(new Finding(FindingType.TARGET_BUNDLES_MISSING, (missing.size() == 1
-					? "1 target bundle is not on this computer, so the check did not search it. It can have blockers that this"
-							+ " report does not show."
-					: missing.size() + " target bundles are not on this computer, so the check did not search them. They can have"
-							+ " blockers that this report does not show.")
-					+ " It looked in the local Maven repository " + maven.repository + " and in the bundles that Eclipse keeps."
-					+ " Build the application, and run the check again. If Maven uses another local repository, give it with"
-					+ " the option `--maven-repository`.",
-					missing.keySet().stream().map(name -> new Use(name, List.of())).toList()));
-		}
+		reportMissing(inUse, true, findings);
+		reportMissing(inUse, false, findings);
 		if (!withoutList.isEmpty()) {
 			findings.add(new Finding(FindingType.TARGET_LOCATIONS_NOT_READ, "The build can take each bundle of these p2 sites:"
 					+ " `" + String.join("`, `", withoutList) + "`. Only Tycho knows which ones it takes. The check reads only"
 					+ " Equinox and what Equinox needs from there. The other bundles can have blockers that this report does not"
 					+ " show. The check can search them if a target file has a list of the units that the application uses."));
+		}
+	}
+
+	/** {@code used} selects the bundles that are in use, or the others. */
+	private void reportMissing(BundlesInUse inUse, boolean used, List<Finding> findings) {
+		List<Use> names = missing.entrySet().stream().filter(e -> inUse.contains(e.getValue()) == used)
+				.map(e -> new Use(e.getKey(), List.of())).toList();
+		if (!names.isEmpty()) {
+			findings.add(new Finding(FindingType.TARGET_BUNDLES_MISSING, (names.size() == 1
+					? "1 target bundle " + (used ? "" : "that is not in use ") + "is not on this computer, so the check did not search"
+							+ " it. It can have blockers that this report does not show."
+					: names.size() + " target bundles " + (used ? "" : "that are not in use ") + "are not on this computer, so the"
+							+ " check did not search them. They can have blockers that this report does not show.")
+					+ " It looked in the local Maven repository " + maven.repository + " and in the bundles that Eclipse keeps."
+					+ " Build the application, and run the check again. If Maven uses another local repository, give it with"
+					+ " the option `--maven-repository`.", names).withInUse(used));
 		}
 	}
 }

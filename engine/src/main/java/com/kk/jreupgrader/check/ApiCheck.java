@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -72,6 +73,8 @@ final class ApiCheck {
 		final String name;
 		final String title;
 		final Path file;
+		/** Always true for a bundle of the application. */
+		final boolean inUse;
 		final Map<String, String> headers;
 		/** The name of the host for a fragment, and of the bundle itself for other bundles. */
 		final String host;
@@ -79,21 +82,23 @@ final class ApiCheck {
 		/** Classes of Java 8 that Java 21 lacks or blocks, but this bundle has. */
 		final Set<String> replacements = new HashSet<>();
 		final Map<FindingType, Uses> uses = new EnumMap<>(FindingType.class);
+		boolean withoutClasses;
 
-		Searched(Owner owner, String title, Path file) {
-			this(owner, title, file, headers(file));
+		Searched(Owner owner, String title, Path file, boolean inUse) {
+			this(owner, title, file, inUse, headers(file));
 		}
 
-		Searched(MissingBundle bundle) {
-			this(new Owner(bundle.bsn(), bundle.version(), OwnerKind.TARGET_BUNDLE), "", null,
+		Searched(MissingBundle bundle, boolean inUse) {
+			this(new Owner(bundle.bsn(), bundle.version(), OwnerKind.TARGET_BUNDLE), "", null, inUse,
 					Map.of("Export-Package", String.join(",", bundle.packages())));
 		}
 
-		private Searched(Owner owner, String title, Path file, Map<String, String> headers) {
+		private Searched(Owner owner, String title, Path file, boolean inUse, Map<String, String> headers) {
 			this.owner = owner;
 			this.name = owner.bsn();
 			this.title = title;
 			this.file = file;
+			this.inUse = inUse;
 			this.headers = headers;
 			host = names("Fragment-Host").findFirst().orElse(name);
 			exports = names("Export-Package").collect(Collectors.toSet());
@@ -129,6 +134,11 @@ final class ApiCheck {
 					&& replacements.stream().anyMatch(api -> packageOf(api).equals(packageName));
 		}
 
+		/** Of a bundle that is not on this computer, the check knows only the packages. */
+		boolean provides(String api) {
+			return (file == null || replacements.contains(api)) && exports(packageOf(api));
+		}
+
 		boolean imports(String packageName) {
 			return names("Import-Package").anyMatch(packageName::equals)
 					|| names("DynamicImport-Package").anyMatch(pattern -> pattern.endsWith("*")
@@ -151,56 +161,56 @@ final class ApiCheck {
 
 	/** Bundles that are not on this computer. The check knows only the packages that they export. */
 	private final List<Searched> missingBundles;
-	private final Set<String> withoutClasses = new TreeSet<>();
 
-	private ApiCheck(List<MissingBundle> missing, List<Finding> findings) {
-		this.missingBundles = missing.stream().map(Searched::new).toList();
+	private ApiCheck(List<Searched> missingBundles, List<Finding> findings) {
+		this.missingBundles = missingBundles;
 		this.findings = findings;
 	}
 
 	/** {@code application} has the bundles of the application. {@code tycho} is true if Tycho builds them. */
-	static void run(List<Bundle> application, boolean tycho, List<TargetBundle> target, List<MissingBundle> missing,
+	static void run(List<Bundle> application, boolean tycho, TargetPlatform platform, BundlesInUse inUse,
 			List<String> equinoxVersions, List<Finding> findings) {
-		ApiCheck check = new ApiCheck(missing, findings);
+		ApiCheck check = new ApiCheck(platform.missing().stream().map(b -> new Searched(b, inUse.contains(b))).toList(), findings);
 		BehaviourCheck behaviour = new BehaviourCheck(findings);
 		for (Bundle bundle : application) {
 			Path project = Path.of(bundle.path());
 			Searched searched = new Searched(new Owner(bundle.name(), bundle.version(), OwnerKind.BUNDLE_OF_APPLICATION),
-					"Bundle `" + bundle.name() + "` " + bundle.version(), project);
+					"Bundle `" + bundle.name() + "` " + bundle.version(), project, true);
 			BundleClasses read = BundleClasses.ofProject(project, searched.headers, tycho);
 			check.search(searched, read);
 			behaviour.application(searched.owner, searched.title, file(searched), read);
 		}
-		for (TargetBundle bundle : target) {
+		for (TargetBundle bundle : platform.bundles()) {
 			Searched searched = new Searched(new Owner(bundle.bsn(), bundle.version(), OwnerKind.TARGET_BUNDLE),
-					"Target bundle `" + bundle.bsn() + "` " + bundle.version(), bundle.file());
+					"Target bundle `" + bundle.bsn() + "` " + bundle.version(), bundle.file(), inUse.contains(bundle));
 			BundleClasses read = BundleClasses.ofTargetBundle(bundle.file(), searched.headers);
 			check.search(searched, read);
-			behaviour.targetBundle(searched.owner, read);
+			behaviour.targetBundle(searched.owner, searched.inUse, read);
 		}
 		check.report();
 		behaviour.report();
 		EquinoxCheck.securityManager(equinoxVersions, check.bundles.stream()
-				.filter(b -> b.uses.containsKey(FindingType.SECURITY_MANAGER_SET)).map(b -> b.name).toList(), findings);
+				.filter(b -> b.inUse && b.uses.containsKey(FindingType.SECURITY_MANAGER_SET)).map(b -> b.name).toList(), findings);
 	}
 
 	/** Collects the uses of one bundle. What they mean can depend on the other bundles. */
 	private void search(Searched bundle, BundleClasses read) {
 		bundles.add(bundle);
-		read.unreadable.forEach(what -> findings.add(
-				new Finding(FindingType.UNREADABLE_CLASSES, bundle.title + ": cannot read " + what + "." + file(bundle))));
+		read.unreadable.forEach(what -> findings.add(new Finding(FindingType.UNREADABLE_CLASSES,
+				bundle.title + ": cannot read " + what + "." + file(bundle)).withInUse(bundle.inUse)));
 		if (!read.notCompiled.isEmpty()) {
 			findings.add(new Finding(FindingType.NOT_COMPILED, bundle.title
 					+ (read.notCompiled.contains("") ? " has Java source files but no compiled classes"
 							: " has no compiled classes for the Java source files in " + code(read.notCompiled))
-					+ ", so the check cannot search them. Build the application, and run the check again." + file(bundle)));
+					+ ", so the check cannot search them. Build the application, and run the check again." + file(bundle))
+							.withInUse(bundle.inUse));
 		} else if (read.places.isEmpty() && read.unreadable.isEmpty()) {
-			withoutClasses.add(bundle.name);
+			bundle.withoutClasses = true;
 		}
 		if (!read.withErrors.isEmpty()) {
 			findings.add(new Finding(FindingType.NOT_COMPILED, bundle.title + " has classes that Eclipse compiled with errors,"
 					+ " so the check cannot search all of their code. Build it without errors, and run the check again."
-					+ file(bundle), List.of(new Use(BundleClasses.COMPILE_ERROR, read.withErrors))));
+					+ file(bundle), List.of(new Use(BundleClasses.COMPILE_ERROR, read.withErrors))).withInUse(bundle.inUse));
 		}
 		Map<String, ClassFile> all = new HashMap<>();
 		read.places.forEach((place, classes) -> {
@@ -254,8 +264,6 @@ final class ApiCheck {
 	}
 
 	private void report() {
-		List<Use> securityManager = new ArrayList<>();
-		List<Fact> securityManagerFacts = new ArrayList<>();
 		for (Searched bundle : bundles) {
 			missingApis(bundle);
 			report(bundle, FindingType.API_REFUSED, " calls methods that always fail on Java 21.");
@@ -265,6 +273,23 @@ final class ApiCheck {
 					+ " option needs version 3.16.300 or later.");
 			report(bundle, FindingType.SCRIPT_ENGINE_UNKNOWN, " uses script engines, but the check found no name of the"
 					+ " JavaScript engine in these classes. Java 21 does not have a JavaScript engine.");
+		}
+		reportTogether(true);
+		reportTogether(false);
+	}
+
+	/** Adds the findings that list several bundles: those in use, or the others. */
+	private void reportTogether(boolean inUse) {
+		List<Use> securityManager = new ArrayList<>();
+		List<Fact> securityManagerFacts = new ArrayList<>();
+		Set<String> withoutClasses = new TreeSet<>();
+		for (Searched bundle : bundles) {
+			if (bundle.inUse != inUse) {
+				continue;
+			}
+			if (bundle.withoutClasses) {
+				withoutClasses.add(bundle.name);
+			}
 			if (bundle.uses.containsKey(FindingType.SECURITY_MANAGER_USED)) {
 				Uses uses = bundle.uses.get(FindingType.SECURITY_MANAGER_USED);
 				securityManager.add(new Use(bundle.name, List.copyOf(uses.get("java/lang/SecurityManager"))));
@@ -273,11 +298,11 @@ final class ApiCheck {
 		}
 		if (!securityManager.isEmpty()) {
 			findings.add(new Finding(FindingType.SECURITY_MANAGER_USED, count(securityManager.size(), "uses", "use")
-					+ " `SecurityManager` in a way that needs no change.", securityManager, securityManagerFacts));
+					+ " `SecurityManager` in a way that needs no change.", securityManager, securityManagerFacts, inUse));
 		}
 		if (!withoutClasses.isEmpty()) {
 			findings.add(new Finding(FindingType.NO_CLASSES, count(withoutClasses.size(), "has", "have")
-					+ " no compiled classes, so the check cannot search there: " + code(withoutClasses) + "."));
+					+ " no compiled classes, so the check cannot search there: " + code(withoutClasses) + ".").withInUse(inUse));
 		}
 	}
 
@@ -288,13 +313,17 @@ final class ApiCheck {
 	/** {@code uses} is null if there is no such problem. */
 	private void add(Searched bundle, FindingType type, String problem, Uses uses) {
 		if (uses != null) {
-			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage(), uses.facts(bundle.owner)));
+			findings.add(new Finding(type, bundle.title + problem + file(bundle), uses.byPackage(), uses.facts(bundle.owner),
+					bundle.inUse));
 		}
 	}
 
-	/** Another bundle can provide an API. Equinox finds it there only if this bundle has a dependency on it. */
+	/**
+	 * Another bundle can provide an API. Equinox finds it there only if this bundle has a dependency on it, and if the other
+	 * bundle is in use.
+	 */
 	private void missingApis(Searched bundle) {
-		List<Searched> together = bundles.stream().filter(bundle::sharesClassesWith).toList();
+		List<Searched> together = bundles.stream().filter(b -> b == bundle || b.inUse && bundle.sharesClassesWith(b)).toList();
 		Map<FindingType, Uses> missing = new EnumMap<>(FindingType.class);
 		Map<Searched, Uses> provided = new LinkedHashMap<>();
 		Map<Searched, Uses> notImported = new LinkedHashMap<>();
@@ -304,10 +333,9 @@ final class ApiCheck {
 				if (together.stream().anyMatch(b -> b.replacements.contains(api))) {
 					return;
 				}
-				List<Searched> providers = bundles.stream()
-						.filter(b -> b.replacements.contains(api) && b.exports(packageOf(api))).toList();
+				List<Searched> providers = bundles.stream().filter(b -> b.inUse && b.provides(api)).toList();
 				Searched seen = Stream
-						.concat(providers.stream(), missingBundles.stream().filter(b -> b.exports.contains(packageOf(api))))
+						.concat(providers.stream(), missingBundles.stream().filter(b -> b.inUse && b.provides(api)))
 						.filter(p -> together.stream().anyMatch(b -> sees(b, packageOf(api), p))).findFirst().orElse(null);
 				boolean blocked = type == FindingType.JDK_INTERNAL_BLOCKED;
 				Uses out;
@@ -325,8 +353,10 @@ final class ApiCheck {
 			});
 		}
 		String problem = " uses APIs that Java 21 does not have. ";
-		add(bundle, FindingType.API_GONE, problem + "No bundle that the check can read provides them.",
-				missing.get(FindingType.API_GONE));
+		Set<String> gone = missing.getOrDefault(FindingType.API_GONE, new Uses()).keySet();
+		String notInUse = bundlesNotInUseThat("provide", b -> gone.stream().anyMatch(b::provides));
+		add(bundle, FindingType.API_GONE, problem + "No bundle" + (notInUse.isEmpty() ? "" : " in use")
+				+ " that the check can read provides them." + notInUse, missing.get(FindingType.API_GONE));
 		missingImports(bundle, missing.getOrDefault(FindingType.API_GONE, new Uses()).packages());
 		notImported.forEach((provider, uses) -> add(bundle, FindingType.API_NOT_IMPORTED,
 				problem + "Bundle `" + provider.name + "` provides them, but `" + bundle.name
@@ -350,15 +380,23 @@ final class ApiCheck {
 	/** {@code reported} are the packages that another finding of this bundle already names as missing. */
 	private void missingImports(Searched bundle, Set<String> reported) {
 		Set<String> packages = bundle.mandatoryImports()
-				.filter(p -> JavaApis.isGonePackage(p) && !reported.contains(p)
-						&& Stream.concat(bundles.stream(), missingBundles.stream()).noneMatch(b -> b.exports(p)))
+				.filter(p -> JavaApis.isGonePackage(p) && !reported.contains(p) && Stream
+						.concat(bundles.stream(), missingBundles.stream()).noneMatch(b -> (b.inUse || b == bundle) && b.exports(p)))
 				.collect(Collectors.toCollection(TreeSet::new));
 		if (!packages.isEmpty()) {
+			String notInUse = bundlesNotInUseThat("export", b -> packages.stream().anyMatch(b::exports));
 			findings.add(new Finding(FindingType.IMPORT_GONE, bundle.title + " imports packages that Java 21 does not have,"
-					+ " and no bundle that the check can read exports them: " + code(packages)
-					+ ". Equinox does not start the bundle." + file(bundle), List.of(),
-					packages.stream().map(p -> new Fact(bundle.owner, p.replace('.', '/') + "/")).toList()));
+					+ " and no bundle" + (notInUse.isEmpty() ? "" : " in use") + " that the check can read exports them: "
+					+ code(packages) + ". Equinox does not start the bundle." + notInUse + file(bundle), List.of(),
+					packages.stream().map(p -> new Fact(bundle.owner, p.replace('.', '/') + "/")).toList(), bundle.inUse));
 		}
+	}
+
+	/** A sentence with the bundles that would help if they were in use. Empty if there is none. */
+	private String bundlesNotInUseThat(String verb, Predicate<Searched> helps) {
+		Set<String> names = Stream.concat(bundles.stream(), missingBundles.stream()).filter(b -> !b.inUse && helps.test(b))
+				.map(b -> b.name).collect(Collectors.toCollection(TreeSet::new));
+		return names.isEmpty() ? "" : " Target bundles that are not in use " + verb + " some of them: " + code(names) + ".";
 	}
 
 	private boolean sees(Searched bundle, String packageName, Searched provider) {
@@ -369,7 +407,7 @@ final class ApiCheck {
 
 	/** True if a bundle that requires the bundle {@code name} sees the packages of the provider. */
 	private boolean leadsTo(String name, Searched provider, Set<String> visited) {
-		return visited.add(name) && (provider.host.equals(name) || bundles.stream().filter(b -> b.name.equals(name))
+		return visited.add(name) && (provider.host.equals(name) || bundles.stream().filter(b -> b.inUse && b.name.equals(name))
 				.flatMap(Searched::reexports).anyMatch(next -> leadsTo(next, provider, visited)));
 	}
 

@@ -3,6 +3,7 @@ package com.kk.jreupgrader.check;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -21,14 +22,18 @@ import com.kk.pde2tycho.scan.TargetBundle;
  * What the readiness check found, in a form for people and a form for programs.
  *
  * @param projectFolders the folder of each project of the application, also if the check could not read it
- * @param targetBundles  the target bundles that the check could read
+ * @param targetBundles  the target bundles in use that the check could read
+ * @param notInUse       the other target bundles that the check could read
  */
 public record ReadinessReport(ApplicationSource source, List<Path> projectFolders, List<String> equinoxVersions,
-		List<Bundle> bundles, List<TargetBundle> targetBundles, List<Project> otherProjects, List<WayToStart> waysToStart,
-		List<LauncherScript> launcherScripts, List<Finding> findings) {
+		List<Bundle> bundles, List<TargetBundle> targetBundles, List<TargetBundle> notInUse, List<Project> otherProjects,
+		List<WayToStart> waysToStart, List<LauncherScript> launcherScripts, List<Finding> findings) {
 
 	/** The name of the file with the summary, which the full report names. */
 	public static final String SUMMARY_FILE = "summary-to-share.txt";
+
+	/** The title of the section, also in the summary. */
+	static final String NOT_IN_USE = "Problems in target bundles that are not in use";
 
 	private static final String PRIVATE = "It has names and paths of the application, and places in its code. Do not share it."
 			+ " For other people, there is a summary in `" + SUMMARY_FILE + "`. Read it completely before you share it.";
@@ -50,6 +55,9 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 			"Wrong versions of the packages that bundles import and export. The check compares only the names.",
 			"Problems in another version of a target bundle. The check calculates which versions Maven and p2 choose, but"
 					+ " it does not run them.",
+			"Target bundles that the application installs while it runs, or that only a file contains that is not in the list of ways"
+					+ " to start. Examples are a script with its own `config.ini` file, and a launch configuration of another type."
+					+ " The report can say that these bundles are not in use.",
 			"Settings of a Maven build that do not come from its files, for example profiles in `settings.xml` or options of the"
 					+ " command. They can change the bundles.",
 			"Uses of the default charset or of locale data inside a method of another bundle. The report counts them for that"
@@ -93,7 +101,12 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 	}
 
 	public long count(Severity severity) {
-		return findings.stream().filter(f -> f.severity() == severity).count();
+		return findings.stream().filter(f -> f.inUse() && f.severity() == severity).count();
+	}
+
+	/** The findings about target bundles that are not in use, the most serious first. */
+	List<Finding> findingsNotInUse() {
+		return findings.stream().filter(f -> !f.inUse()).sorted(Comparator.comparing(Finding::severity)).toList();
 	}
 
 	long scriptsWithOneStart() {
@@ -130,13 +143,16 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 						? "None found, but this version does not check everything. See \"Not checked yet\".\n"
 						: "None.\n");
 			}
-			findings.stream().filter(f -> f.severity() == severity)
-					.forEach(f -> {
-						out.append("- ").append(f.text()).append('\n');
-						f.uses().forEach(use -> out.append("  - ").append(code(use.name()))
-								.append(use.classes().isEmpty() ? "" : " in " + classes(f.type(), use.classes())).append('\n'));
-					});
+			list(out, findings.stream().filter(f -> f.inUse() && f.severity() == severity).toList());
 		}
+		List<Finding> others = findingsNotInUse();
+		out.append("\n## ").append(NOT_IN_USE).append(" (").append(others.size()).append(")\n\n")
+				.append(others.isEmpty() ? "None." : "The check found no way to start that contains these target bundles. So the"
+						+ " numbers above do not include these problems. The section \"What the check cannot find\" says when this"
+						+ " can be wrong.")
+				.append(" Target bundles in use: ").append(targetBundles.size()).append(". Not in use: ").append(notInUse.size())
+				.append(".\n").append(others.isEmpty() ? "" : "\n");
+		list(out, others);
 		out.append("\n## Bundles (").append(bundles.size()).append(")\n\n");
 		table(out, List.of("Bundle", "Version", "Execution environment"), bundles.stream()
 				.map(b -> List.of(code(b.name()), b.version(), b.executionEnvironments().isEmpty() ? "not declared"
@@ -171,11 +187,13 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		root.put("notCheckedYet", NOT_CHECKED_YET);
 		root.put("cannotFind", CANNOT_FIND);
 		root.put("findings", findings.stream()
-				.map(f -> object("id", f.type().id(), "severity", f.severity().id, "text", f.text(), "uses",
+				.map(f -> object("id", f.type().id(), "severity", f.severity().id, "inUse", f.inUse(), "text", f.text(), "uses",
 						f.uses().stream().map(u -> object("name", u.name(), "classes", u.classes())).toList()))
 				.toList());
 		root.put("bundles", bundles.stream().map(b -> object("name", b.name(), "version", b.version(),
 				"executionEnvironments", b.executionEnvironments(), "path", b.path())).toList());
+		root.put("targetBundles",
+				Stream.concat(targetBundles(targetBundles, true), targetBundles(notInUse, false)).toList());
 		root.put("waysToStart", waysToStart.stream()
 				.map(w -> object("name", w.name(), "type", w.type(), "file", w.file())).toList());
 		root.put("launcherScripts", launcherScripts.stream()
@@ -185,6 +203,19 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		root.put("otherProjects", otherProjects.stream()
 				.map(p -> object("name", p.name(), "type", type(p), "path", p.path())).toList());
 		return Json.stringifyPretty(root);
+	}
+
+	private static void list(StringBuilder out, List<Finding> findings) {
+		for (Finding finding : findings) {
+			out.append("- ").append(finding.text()).append('\n');
+			finding.uses().forEach(use -> out.append("  - ").append(code(use.name()))
+					.append(use.classes().isEmpty() ? "" : " in " + classes(finding.type(), use.classes())).append('\n'));
+		}
+	}
+
+	private static Stream<Map<String, Object>> targetBundles(List<TargetBundle> bundles, boolean inUse) {
+		return bundles.stream().map(
+				b -> object("name", b.bsn(), "version", b.version(), "file", b.file().toString(), "inUse", inUse));
 	}
 
 	/** The JSON file has all classes. */

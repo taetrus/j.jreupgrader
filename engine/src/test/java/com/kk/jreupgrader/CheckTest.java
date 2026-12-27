@@ -156,6 +156,7 @@ class CheckTest extends CheckFixture {
 	@Test
 	void equinox313IsNewEnough() throws IOException {
 		equinox("3.13.0.v20180409-1500");
+		ws.launch("App", launch(OSGI, TargetBundlesInUseTest.bundles("selected_target_bundles", "org.eclipse.osgi")));
 		check();
 
 		assertHas(text(), "- Equinox: 3.13.0.v20180409-1500\n");
@@ -596,12 +597,12 @@ class CheckTest extends CheckFixture {
 		Map<String, String> titles = Map.of("blocks", "Blocks the upgrade", "needs-change", "Needs a change",
 				"information", "For information");
 		List<Object> findings = Json.asList(json().get("findings"));
-		assertEquals(6, findings.size());
+		assertEquals(7, findings.size());
 		for (Object finding : findings) {
 			String section = text().split("### " + titles.get(Json.getString(finding, "severity")))[1].split("\n#")[0];
 			assertHas(section, "\n- " + Json.getString(finding, "text") + "\n");
 		}
-		assertEquals(6, text().lines().dropWhile(line -> !line.equals("## Findings"))
+		assertEquals(7, text().lines().dropWhile(line -> !line.equals("## Findings"))
 				.takeWhile(line -> !line.startsWith("## Bundles")).filter(line -> line.startsWith("- ")).count());
 	}
 

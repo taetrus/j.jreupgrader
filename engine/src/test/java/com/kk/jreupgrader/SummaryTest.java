@@ -82,7 +82,8 @@ class SummaryTest extends ClassesFixture {
 		check();
 
 		assertEquals(1, findings("other-launch", "information").size());
-		assertHas(summary(), "\nFor information (2)\n\n  no-classes: 1 finding\n  1 finding of other kinds, only in the full report\n");
+		assertHas(summary(), "\nFor information (3)\n\n  no-classes: 1 finding\n  bundles-in-use-not-known: 1 finding\n"
+				+ "  1 finding of other kinds, only in the full report\n");
 		assertFalse(summary().contains("other-launch"), summary());
 	}
 
@@ -148,6 +149,37 @@ class SummaryTest extends ClassesFixture {
 				        3 other bundles):
 				      sun.misc (6 uses): BASE64Encoder
 				""");
+	}
+
+	/** The two groups show which APIs the application really needs. */
+	@Test
+	void theApisOfTargetBundlesThatAreNotInUseAreSeparate() throws IOException {
+		targetBundle("org.apache.used", "", List.of(), ApiCheckTest.JAXB);
+		old("org.apache.unused", "1.4.0.private");
+		old("com.y.zqunusedqz", "1.0.0");
+		ws.launch("zqlaunchqz", launch(CheckTest.OSGI,
+				TargetBundlesInUseTest.bundles("selected_target_bundles", "org.eclipse.osgi", "org.apache.used")));
+		check();
+
+		assertHas(summary(), "\nTarget bundles: 4 (known public vendors: 3, other bundles: 1)\n"
+				+ "Target bundles in use: 2, not in use: 2\n");
+		assertHas(summary(), """
+
+				Blocks the upgrade (1)
+
+				  api-gone: 1 finding
+				    In 1 target bundle (org.apache.used 1.0.0):
+				      javax.xml.bind (2 uses): JAXBContext, Unmarshaller
+				""");
+		assertTrue(summary().endsWith("""
+
+				Problems in target bundles that are not in use (2)
+
+				  api-gone: 2 findings
+				    In 2 target bundles (org.apache.unused 1.4.0, 1 other bundle):
+				      sun.misc (2 uses): BASE64Encoder
+				"""), summary());
+		assertEquals(List.of(), Markers.linesWithMarkers(summary()));
 	}
 
 	/** The workspace can have a changed copy of a public bundle, or a private bundle with such a name. */
@@ -366,6 +398,36 @@ class SummaryTest extends ClassesFixture {
 		assertEquals(List.of(), summary().lines().filter(line -> line.length() > 100).toList());
 		assertHas(summary(), ",\n        org.apache.lib12 1.0.0, org.apache.lib13 1.0.0,");
 		assertHas(summary(), ",\n        org.apache.lib15 1.0.0, org.apache.lib16 1.0.0,");
+	}
+
+	@Test
+	void noPrivateNameOfATargetBundleThatIsNotInUseIsInTheSummary() throws IOException {
+		Markers m = new Markers();
+		Path site = tmp.resolve("site");
+		String p2Bundle = "com." + m.in("P2Bundle");
+		TestWorkspace.write(site.resolve("content.xml"),
+				P2TargetPlatformTest.metadata(P2TargetPlatformTest.p2Bundle(p2Bundle, "1.0.0." + m.in("P2Version"), "com.y")));
+		targetPlatform("<location path=\"${project_loc:/com.x.target}/lib\" type=\"Directory\"/>"
+				+ P2TargetPlatformTest.p2Location(site.toUri().toString(), p2Bundle, "0.0.0"));
+		TestJars.bundle(lib.resolve("old.jar"), "org.eclipse.osgi", "3.9.1." + m.in("EquinoxVersion"));
+		TestJars.bundle(lib.resolve("other.jar"), "org.eclipse.osgi", m.in("OtherEquinoxVersion"));
+		old("com." + m.in("TargetBundle"), "1.0.0." + m.in("TargetBundleVersion"));
+		targetBundle("com." + m.in("Provider"), "Export-Package: javax.activation\n", List.of(),
+				"package javax.activation; public interface DataSource { }");
+		targetBundle("com." + m.in("Calls"), "", List.of(), BehaviourCheckTest.TWO_CALLS,
+				"package com." + m.in("Package") + "; class " + m.in("Class") + " { SecurityManager manager; }");
+		project("com.x.app", OLD + "Import-Package: javax.activation\n", List.of(), CLEAN);
+		ws.launch(m.hidden("Launch"), launch(CheckTest.OSGI,
+				TargetBundlesInUseTest.bundles("selected_target_bundles", "org.eclipse.osgi*3.13.0")));
+		check();
+
+		assertEquals(List.of(), m.missingIn(json().toString()));
+		assertEquals(List.of(), Markers.linesWithMarkers(summary()));
+		String notInUse = summary().substring(summary().indexOf("Problems in target bundles that are not in use"));
+		for (String id : List.of("equinox-too-old", "equinox-version-unreadable", "api-gone", "target-bundles-missing",
+				"security-manager-used", "default-charset", "no-classes")) {
+			assertHas(notInUse, "\n  " + id + ": 1 finding");
+		}
 	}
 
 	@Test

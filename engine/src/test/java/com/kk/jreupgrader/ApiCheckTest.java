@@ -53,6 +53,8 @@ class ApiCheckTest extends ClassesFixture {
 	void aBundleWithNoProblemGivesNoFinding() throws IOException {
 		project("com.x.app", "Bundle-RequiredExecutionEnvironment: JavaSE-21\n", List.of(), CLEAN);
 		targetBundle("org.clean", "", List.of(), CLEAN.replace("com.x", "org.clean"));
+		ws.launch("App", launch(CheckTest.OSGI,
+				TargetBundlesInUseTest.bundles("selected_target_bundles", "org.eclipse.osgi", "org.clean")));
 		check();
 
 		List<Object> found = Json.asList(json().get("findings"));

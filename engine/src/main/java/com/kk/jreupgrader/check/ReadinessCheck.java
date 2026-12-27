@@ -15,8 +15,8 @@ import java.util.stream.Stream;
 
 import com.kk.pde2tycho.model.Project;
 import com.kk.pde2tycho.resolve.ArtifactResolver;
+import com.kk.pde2tycho.scan.LaunchAttributes;
 import com.kk.pde2tycho.scan.StartFile;
-import com.kk.pde2tycho.scan.TargetBundle;
 import com.kk.pde2tycho.scan.Unread;
 import com.kk.pde2tycho.scan.WorkspaceContents;
 import com.kk.pde2tycho.scan.WorkspaceScanner;
@@ -89,16 +89,18 @@ public final class ReadinessCheck {
 		}
 		builds.forEach(build -> build.addTo(platform));
 		platform.resolve();
-		platform.report(findings);
+		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
+		List<WayToStart> waysToStart = waysToStart(startFiles, findings);
+		BundlesInUse inUse = BundlesInUse.find(waysToStart, contents.unread(), bundles, platform, findings);
+		platform.report(inUse, findings);
 		if (!builds.isEmpty() && platform.bundles().isEmpty() && platform.missing().isEmpty()
 				&& findings.stream().noneMatch(f -> f.type() == FindingType.UNREADABLE_TARGET_PLATFORM)) {
 			findings.add(new Finding(FindingType.UNREADABLE_TARGET_PLATFORM,
 					"The check found no target platform in the Maven build."));
 		}
-		List<String> equinoxVersions = EquinoxCheck.run(allBundles(bundles, platform), findings);
-		ApiCheck.run(bundles, !builds.isEmpty(), platform.bundles(), platform.missing(), equinoxVersions, findings);
+		List<String> equinoxVersions = EquinoxCheck.run(bundles, platform, inUse, findings);
+		ApiCheck.run(bundles, !builds.isEmpty(), platform, inUse, equinoxVersions, findings);
 		SourceCheck.run(projects, builds, findings);
-		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
 		tracked.report(contents.projectFolders(), findings);
 		List<LauncherScript> scripts = new ArrayList<>();
 		for (StartFile file : startFiles) {
@@ -111,9 +113,10 @@ public final class ReadinessCheck {
 			}
 		}
 		executionEnvironments(bundles, findings);
-		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles, platform.bundles(),
-				projects.stream().filter(p -> !p.kind().isBundle()).toList(),
-				waysToStart(startFiles, findings), scripts, findings);
+		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles,
+				platform.bundles().stream().filter(inUse::contains).toList(),
+				platform.bundles().stream().filter(b -> !inUse.contains(b)).toList(),
+				projects.stream().filter(p -> !p.kind().isBundle()).toList(), waysToStart, scripts, findings);
 	}
 
 	private static List<Bundle> bundles(List<Project> projects, WorkspaceContents contents) {
@@ -169,16 +172,6 @@ public final class ReadinessCheck {
 			case TARGET_PLATFORM -> FindingType.UNREADABLE_TARGET_PLATFORM;
 			case START_FILE -> FindingType.UNREADABLE_START_FILE;
 		};
-	}
-
-	/**
-	 * An application can use a bundle from the workspace in place of the one in the target platform. A bundle that is not on
-	 * this computer has no file.
-	 */
-	private static List<TargetBundle> allBundles(List<Bundle> workspace, TargetPlatform target) {
-		return Stream.of(workspace.stream().map(b -> new TargetBundle(Path.of(b.path()), b.name(), b.version())),
-				target.bundles().stream(), target.missing().stream().map(b -> new TargetBundle(null, b.bsn(), b.version())))
-				.flatMap(b -> b).toList();
 	}
 
 	private static void mavenBuild(List<Bundle> bundles, List<Finding> findings) {
@@ -243,15 +236,15 @@ public final class ReadinessCheck {
 				continue;
 			}
 			String type = switch (start.type()) {
-				case "org.eclipse.pde.ui.EquinoxLauncher" -> "OSGi Framework launch";
-				case "org.eclipse.pde.ui.RuntimeWorkbench" -> "Eclipse Application launch";
+				case LaunchAttributes.OSGI_FRAMEWORK -> "OSGi Framework launch";
+				case LaunchAttributes.ECLIPSE_APPLICATION -> "Eclipse Application launch";
 				case "org.eclipse.jdt.launching.localJavaApplication" -> "Java Application launch";
-				case "org.eclipse.debug.core.groups.GroupLaunchConfigurationType" -> "Launch group";
+				case LaunchAttributes.LAUNCH_GROUP -> "Launch group";
 				case StartFile.PRODUCT -> "Product file";
 				default -> null;
 			};
 			if (type != null) {
-				ways.add(new WayToStart(start.name(), type, start.file().toString()));
+				ways.add(new WayToStart(start, type));
 			} else {
 				findings.add(new Finding(FindingType.OTHER_LAUNCH, "Launch " + start.file()
 						+ " is not listed as a way to start the application. Its type is " + start.type() + "."));

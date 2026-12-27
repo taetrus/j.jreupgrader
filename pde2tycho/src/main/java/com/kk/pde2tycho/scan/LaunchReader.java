@@ -3,7 +3,6 @@ package com.kk.pde2tycho.scan;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,37 +19,16 @@ import com.kk.pde2tycho.xml.Xml;
  */
 public final class LaunchReader {
 
-	private static final String EQUINOX_LAUNCHER = "org.eclipse.pde.ui.EquinoxLauncher";
-	private static final String ECLIPSE_APPLICATION = "org.eclipse.pde.ui.RuntimeWorkbench";
-
 	private LaunchReader() {
 	}
 
 	/** Returns null when the launch carries no bundle list (e.g. a plain Java application). */
 	public static Launch read(Path file) throws IOException {
-		Element root = Xml.parse(file).getDocumentElement();
-		Map<String, String> strings = new HashMap<>();
-		Map<String, Boolean> booleans = new HashMap<>();
-		Map<String, List<String>> sets = new HashMap<>();
-		for (Element e : Xml.children(root)) {
-			String key = e.getAttribute("key");
-			switch (e.getTagName()) {
-				case "stringAttribute", "intAttribute" -> strings.put(key, e.getAttribute("value"));
-				case "booleanAttribute" -> booleans.put(key, Boolean.valueOf(e.getAttribute("value")));
-				case "setAttribute", "listAttribute" -> {
-					List<String> values = new ArrayList<>();
-					for (Element entry : Xml.children(e)) {
-						values.add(entry.getAttribute("value"));
-					}
-					sets.put(key, values);
-				}
-				default -> {
-					// other attribute kinds (mapAttribute) carry nothing we migrate
-				}
-			}
-		}
-		List<String> workspace = sets.get("selected_workspace_bundles");
-		List<String> target = sets.get("selected_target_bundles");
+		LaunchAttributes attributes = LaunchAttributes.read(file);
+		Map<String, String> strings = attributes.strings();
+		Map<String, Boolean> booleans = attributes.booleans();
+		List<String> workspace = attributes.lists().get("selected_workspace_bundles");
+		List<String> target = attributes.lists().get("selected_target_bundles");
 		if (workspace == null && target == null) {
 			// PDE before 3.6 stored the lists as comma-separated strings
 			workspace = splitCsv(strings.get("workspace_bundles"));
@@ -59,8 +37,8 @@ public final class LaunchReader {
 				return null;
 			}
 		}
-		String type = root.getAttribute("type");
-		boolean equinox = EQUINOX_LAUNCHER.equals(type);
+		String type = attributes.type();
+		boolean equinox = LaunchAttributes.OSGI_FRAMEWORK.equals(type);
 		// An OSGi Framework launch may set its own default start level; recorded as a concrete level.
 		String defaultLevel = equinox ? strings.get("default_start_level") : null;
 		Integer level = defaultLevel == null || defaultLevel.isBlank() ? null : Integer.valueOf(defaultLevel.trim());
@@ -73,7 +51,7 @@ public final class LaunchReader {
 		}
 		boolean defaultAutoStart = equinox && booleans.getOrDefault("default_auto_start", true);
 		// An Eclipse Application keeps a productId attribute even when it runs plain bundles (useProduct=false).
-		String productId = ECLIPSE_APPLICATION.equals(type) && !booleans.getOrDefault("useProduct", false) ? null
+		String productId = LaunchAttributes.ECLIPSE_APPLICATION.equals(type) && !booleans.getOrDefault("useProduct", false) ? null
 				: strings.get("productId");
 		String jre = strings.get("org.eclipse.jdt.launching.JRE_CONTAINER");
 		String name = file.getFileName().toString().replaceFirst("\\.launch$", "");

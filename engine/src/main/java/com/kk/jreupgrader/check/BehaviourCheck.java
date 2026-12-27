@@ -79,6 +79,9 @@ final class BehaviourCheck {
 	/** The calls in target bundles, and in jars inside bundles of the application. */
 	private final Map<FindingType, List<Fact>> counted = new EnumMap<>(FindingType.class);
 
+	/** The calls in target bundles that are not in use. */
+	private final Map<FindingType, List<Fact>> notInUse = new EnumMap<>(FindingType.class);
+
 	BehaviourCheck(List<Finding> findings) {
 		this.findings = findings;
 	}
@@ -97,7 +100,7 @@ final class BehaviourCheck {
 				places.computeIfAbsent(call.problem, p -> new Places()).add(name(call.api), call.user, call.line);
 				facts.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
 			} else {
-				count(new Owner(owner.bsn() + "/" + place, "", OwnerKind.JAR_OF_APPLICATION), call);
+				count(counted, new Owner(owner.bsn() + "/" + place, "", OwnerKind.JAR_OF_APPLICATION), call);
 			}
 		});
 		places.forEach((problem, found) -> findings.add(
@@ -105,21 +108,26 @@ final class BehaviourCheck {
 	}
 
 	/** The upgrade does not change the contents of a target bundle, so the report has only the number of calls. */
-	void targetBundle(Owner owner, BundleClasses read) {
-		search(read, (place, call) -> count(owner, call));
+	void targetBundle(Owner owner, boolean inUse, BundleClasses read) {
+		search(read, (place, call) -> count(inUse ? counted : notInUse, owner, call));
 	}
 
-	private void count(Owner owner, Found call) {
-		counted.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
+	private static void count(Map<FindingType, List<Fact>> calls, Owner owner, Found call) {
+		calls.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
 	}
 
 	/** Adds the findings for the calls that are only counted. */
 	void report() {
-		counted.forEach((problem, calls) -> findings.add(new Finding(problem, "Target bundles, or jars inside bundles of the"
-				+ " application, have" + PROBLEMS.get(problem) + " The number of calls: " + calls.stream()
-						.collect(Collectors.groupingBy(c -> c.owner().bsn(), TreeMap::new, Collectors.counting())).entrySet()
-						.stream().map(e -> "`" + e.getKey() + "` (" + e.getValue() + ")").collect(Collectors.joining(", ")) + ".",
-				List.of(), calls)));
+		counted.forEach((problem, calls) -> findings
+				.add(finding(problem, "Target bundles, or jars inside bundles of the application, have", calls)));
+		notInUse.forEach((problem, calls) -> findings
+				.add(finding(problem, "Target bundles that are not in use have", calls).withInUse(false)));
+	}
+
+	private static Finding finding(FindingType problem, String bundles, List<Fact> calls) {
+		return new Finding(problem, bundles + PROBLEMS.get(problem) + " The number of calls: " + calls.stream()
+				.collect(Collectors.groupingBy(c -> c.owner().bsn(), TreeMap::new, Collectors.counting())).entrySet().stream()
+				.map(e -> "`" + e.getKey() + "` (" + e.getValue() + ")").collect(Collectors.joining(", ")) + ".", List.of(), calls);
 	}
 
 	/** Gives {@code out} each call with a problem, and its place in the bundle. */

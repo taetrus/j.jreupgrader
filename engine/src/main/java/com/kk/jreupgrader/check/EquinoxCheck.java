@@ -1,5 +1,6 @@
 package com.kk.jreupgrader.check;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -38,14 +39,38 @@ final class EquinoxCheck {
 		return bundle.file() == null ? "" : " File: " + bundle.file();
 	}
 
-	/** Returns the versions, the lowest first. */
-	static List<String> run(List<TargetBundle> bundles, List<Finding> findings) {
+	/**
+	 * Returns the versions in use, the lowest first. An application can use a bundle from the workspace in place of the one in
+	 * the target platform.
+	 */
+	static List<String> run(List<Bundle> application, TargetPlatform platform, BundlesInUse inUse, List<Finding> findings) {
+		Stream<TargetBundle> own = application.stream().map(b -> new TargetBundle(Path.of(b.path()), b.name(), b.version()));
+		List<String> versions = versions(Stream.concat(own, target(platform, inUse, true)), findings);
+		List<Finding> notInUse = new ArrayList<>();
+		versions(target(platform, inUse, false), notInUse);
+		notInUse.forEach(finding -> findings.add(finding.withInUse(false)));
+		if (versions.isEmpty()) {
+			findings.add(new Finding(FindingType.EQUINOX_NOT_FOUND,
+					"The check did not find Equinox (org.eclipse.osgi), so it cannot say if Equinox is new enough."
+							+ LOWEST_TEXT));
+		} else if (versions.size() > 1) {
+			findings.add(new Finding(FindingType.EQUINOX_SEVERAL_VERSIONS, "There is more than one version of Equinox: "
+					+ String.join(", ", versions) + ". The check cannot say which one the application uses."));
+		}
+		return versions;
+	}
+
+	/** {@code used} selects the target bundles that are in use, or the others. */
+	private static Stream<TargetBundle> target(TargetPlatform platform, BundlesInUse inUse, boolean used) {
+		return Stream.concat(platform.bundles().stream().filter(b -> inUse.contains(b) == used),
+				platform.missing().stream().filter(b -> inUse.contains(b) == used).map(MissingBundle::withoutFile));
+	}
+
+	/** Returns the versions of Equinox in the bundles, and adds a finding for each one with a problem. */
+	private static List<String> versions(Stream<TargetBundle> bundles, List<Finding> findings) {
 		List<OsgiVersion> versions = new ArrayList<>();
 		List<String> unreadable = new ArrayList<>();
-		for (TargetBundle bundle : bundles) {
-			if (!bundle.bsn().equals("org.eclipse.osgi")) {
-				continue;
-			}
+		for (TargetBundle bundle : bundles.filter(b -> b.bsn().equals("org.eclipse.osgi")).toList()) {
 			OsgiVersion version = OsgiVersion.parse(bundle.version());
 			if (version == null) {
 				unreadable.add(bundle.version());
@@ -59,16 +84,6 @@ final class EquinoxCheck {
 						+ " is too old for an upgraded application." + LOWEST_TEXT + file(bundle)));
 			}
 		}
-		List<String> texts = Stream.concat(versions.stream().sorted().map(OsgiVersion::text), unreadable.stream())
-				.distinct().toList();
-		if (texts.isEmpty()) {
-			findings.add(new Finding(FindingType.EQUINOX_NOT_FOUND,
-					"The check did not find Equinox (org.eclipse.osgi), so it cannot say if Equinox is new enough."
-							+ LOWEST_TEXT));
-		} else if (texts.size() > 1) {
-			findings.add(new Finding(FindingType.EQUINOX_SEVERAL_VERSIONS, "There is more than one version of Equinox: "
-					+ String.join(", ", texts) + ". The check cannot say which one the application uses."));
-		}
-		return texts;
+		return Stream.concat(versions.stream().sorted().map(OsgiVersion::text), unreadable.stream()).distinct().toList();
 	}
 }
