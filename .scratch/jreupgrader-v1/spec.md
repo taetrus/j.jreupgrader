@@ -144,6 +144,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 83. As a developer, I want target bundles that use JAXB, CORBA or SOAP without an import to work without a change, so that I do not maintain private copies of them.
 84. As a developer, I want to accept a problem that nobody can correct when I approve the plan, so that one old call does not block the application forever.
 85. As a developer, I want Equinox updated and compared with the baseline while the application still runs on Java 8, so that I know if a problem comes from Equinox or from Java 21.
+86. As a developer, I want to see which missing APIs the extension bundle will give back, so that I know how many bundles still have a problem after that.
 
 ## Implementation Decisions
 
@@ -161,9 +162,10 @@ A local web page shows the progress, what I must do, what was done and what rema
 - The summary names a target bundle only if its symbolic name matches a list of known public vendors. All other bundles are only counted, because a target platform can also have private bundles.
 
 - **Start files:** the check reads the start files that git tracks, and the launch configurations in the `.metadata` folder of the workspace. One finding for information names the folders with start files that it did not read. Without git, the check reads all start files, and the report says so.
-- **Launcher scripts:** a script that git tracks is a start file, but not a way to start. The report lists the scripts.
+- **Launcher scripts:** a script that git tracks is a start file, but not a way to start. The report lists the scripts, with the `java` commands in each one.
 - **Target bundles that are not in use** are in a separate section and do not block the upgrade.
 - **Source files that are not valid UTF-8, with an explicit encoding of UTF-8:** the finding stays "information". Its text says that the current build probably has the damage already.
+- **Missing APIs that the extension bundle gives back:** the report marks them, and the summary counts the bundles that still have a problem without them.
 - The report, the summary and the README use the terms of `GLOSSARY.md`. They still say "third-party bundle" for each target bundle.
 
 ### Which bundles belong to an application
@@ -238,7 +240,7 @@ ADR 0003 has the decision and the reasons.
 
 1. Readiness check, and the Agent SDK test. (Done)
 2. The developer runs both on the first real application and its network. (Done, ticket 09)
-3. Corrections of the readiness check, from the decisions under "First real application".
+3. Corrections of the readiness check, from the decisions under "First real application". (Tickets 10 to 15)
 4. The developer replaces the folders of jars in the target platform with Maven locations, with the same versions of the bundles. Then the developer runs the check again.
 5. Quirks application and the extension bundle, based on the results.
 6. Baseline, plan, rules, verification, resume and undo.

@@ -162,7 +162,7 @@ Results with the extension bundle:
 
 ### Not complete
 
-The developer decided on 2026-12-27 about the results that did not agree with the design. The spec has the decisions under "First real application". The tickets for the next build steps do not exist yet.
+The developer decided on 2026-12-27 about the results that did not agree with the design. The spec has the decisions under "First real application". Tickets 10 to 15 are for the corrections of the readiness check. The tickets for the later build steps do not exist yet.
 
 ### Summary to share
 
