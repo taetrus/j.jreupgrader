@@ -1,6 +1,6 @@
 # Keep Java 8 runtime behaviour with flags
 
-Some changes between Java 8 and Java 21 do not cause a build error or a start error, but they change what an application does. The default charset is now UTF-8, and date formats use different locale data. The upgrader keeps the Java 8 behaviour with `-Dfile.encoding=COMPAT` and `-Djava.locale.providers=COMPAT`, and it lists each affected line of the application's code in the report. For third-party code, the report has only the number of calls.
+Some changes between Java 8 and Java 21 do not cause a build error or a start error, but they change what an application does. The default charset is now UTF-8, and date formats use different locale data. The upgrader keeps the Java 8 behaviour with `-Dfile.encoding=COMPAT` and `-Djava.locale.providers=COMPAT`, and it lists each affected line of the application's code in the report. For target bundles, and for jars inside bundles of the application, the report has only the number of calls.
 
 The alternative was to accept the new behaviour and only warn. We rejected it because the damage is silent: an old text file can be read incorrectly, and no build, test or start shows it.
 

@@ -166,7 +166,7 @@ A local web page shows the progress, what I must do, what was done and what rema
 - **Target bundles that are not in use** are in a separate section and do not block the upgrade.
 - **Source files that are not valid UTF-8, with an explicit encoding of UTF-8:** the finding stays "information". Its text says that the current build probably has the damage already.
 - **Missing APIs that the extension bundle gives back:** the report marks them, and the summary counts the bundles that still have a problem without them.
-- The report, the summary and the README use the terms of `GLOSSARY.md`. They still say "third-party bundle" for each target bundle.
+- The report, the summary and the README use the terms of `GLOSSARY.md`. A jar inside a bundle of the application is not a target bundle.
 
 ### Which bundles belong to an application
 
@@ -307,7 +307,7 @@ Equinox, with small test bundles on Java 21:
 - **Default charset:** with a system locale that is not UTF-8, Java 8 used ISO-8859-1 and Java 21 used UTF-8. `-Dfile.encoding=COMPAT` restored the Java 8 result.
 - **Date formats:** the US date and time format differs between Java 8 and Java 21. `-Djava.locale.providers=COMPAT` restored it, with a warning that this option will be removed.
 - **More uses of the charset and of locale data:** ticket 05 has the results for each group of calls. A call that gives the locale can also have another result, because the data of the locale is different. The two `COMPAT` options do not restore everything. Ticket 05 has the exceptions.
-- **Source files in another encoding:** `javac` 21 stops at a file in ISO-8859-9 if the build gives no encoding. The compiler of Eclipse (ecj 3.29.0 and 3.46.0) does not stop. It puts U+FFFD in the text. Tycho 4.0.13 does the same.
+- **Source files in another encoding:** `javac` 21 stops at a file in ISO-8859-9 if the build gives no encoding. The compiler of Eclipse (ecj 3.29.0 and 3.46.0) does not stop. It puts U+FFFD in the text. Tycho 4.0.13 does the same. With the explicit encoding UTF-8, the results are the same, and `javac` 8 also stops.
 - **Encoding for Tycho:** Tycho 4.0.13 used the `encoding` of `tycho-compiler-plugin` from `plugins`, from `pluginManagement` and from the execution `default-compile`.
 - **Source folders of a jar:** for `source.app.jar`, Tycho 4.0.13 writes the classes to `target/app.jar-classes` and the jar to the folder of the module.
 - **Classes with errors:** the compiler of Eclipse writes a class also if the source has errors. The class does not have the code of the methods with errors.

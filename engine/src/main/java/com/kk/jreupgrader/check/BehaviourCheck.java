@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.kk.jreupgrader.check.Fact.Owner;
+import com.kk.jreupgrader.check.Fact.OwnerKind;
 
 /** Finds calls that Java 21 still has, but that can give another result than on Java 8. */
 final class BehaviourCheck {
@@ -75,8 +76,8 @@ final class BehaviourCheck {
 
 	private final List<Finding> findings;
 
-	/** The calls in bundles and jars that do not belong to the application. */
-	private final Map<FindingType, List<Fact>> thirdParty = new EnumMap<>(FindingType.class);
+	/** The calls in target bundles, and in jars inside bundles of the application. */
+	private final Map<FindingType, List<Fact>> counted = new EnumMap<>(FindingType.class);
 
 	BehaviourCheck(List<Finding> findings) {
 		this.findings = findings;
@@ -87,7 +88,7 @@ final class BehaviourCheck {
 		return NAMES.contains(api);
 	}
 
-	/** Adds a finding with each place in a bundle of the application. The jars in the bundle are third-party code. */
+	/** Adds a finding with each place in a bundle of the application. The jars in it are probably libraries: only counted. */
 	void application(Owner owner, String title, String file, BundleClasses read) {
 		Map<FindingType, Places> places = new EnumMap<>(FindingType.class);
 		Map<FindingType, List<Fact>> facts = new EnumMap<>(FindingType.class);
@@ -96,26 +97,26 @@ final class BehaviourCheck {
 				places.computeIfAbsent(call.problem, p -> new Places()).add(name(call.api), call.user, call.line);
 				facts.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
 			} else {
-				count(new Owner(owner.bsn() + "/" + place, "", false), call);
+				count(new Owner(owner.bsn() + "/" + place, "", OwnerKind.JAR_OF_APPLICATION), call);
 			}
 		});
 		places.forEach((problem, found) -> findings.add(
 				new Finding(problem, title + " has" + PROBLEMS.get(problem) + file, found.uses(), facts.get(problem))));
 	}
 
-	/** The developer cannot change these bundles, so the report has only the number of calls. */
-	void thirdParty(Owner owner, BundleClasses read) {
+	/** The upgrade does not change the contents of a target bundle, so the report has only the number of calls. */
+	void targetBundle(Owner owner, BundleClasses read) {
 		search(read, (place, call) -> count(owner, call));
 	}
 
 	private void count(Owner owner, Found call) {
-		thirdParty.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
+		counted.computeIfAbsent(call.problem, p -> new ArrayList<>()).add(new Fact(owner, call.api));
 	}
 
-	/** Adds the findings for third-party code. */
+	/** Adds the findings for the calls that are only counted. */
 	void report() {
-		thirdParty.forEach((problem, calls) -> findings.add(new Finding(problem, "Third-party bundles and jars have"
-				+ PROBLEMS.get(problem) + " The number of calls: " + calls.stream()
+		counted.forEach((problem, calls) -> findings.add(new Finding(problem, "Target bundles, or jars inside bundles of the"
+				+ " application, have" + PROBLEMS.get(problem) + " The number of calls: " + calls.stream()
 						.collect(Collectors.groupingBy(c -> c.owner().bsn(), TreeMap::new, Collectors.counting())).entrySet()
 						.stream().map(e -> "`" + e.getKey() + "` (" + e.getValue() + ")").collect(Collectors.joining(", ")) + ".",
 				List.of(), calls)));

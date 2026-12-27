@@ -486,15 +486,16 @@ class BehaviourCheckTest extends ClassesFixture {
 	}
 
 	@Test
-	void callsInThirdPartyCodeAreOnlyCounted() throws IOException {
-		library("org.lib", "", List.of(), TWO_CALLS);
-		library("org.other", "", List.of(), "package org.other; class One { String s = String.format(\"%d\", 1); }");
+	void callsInTargetBundlesAndInJarsOfTheApplicationAreOnlyCounted() throws IOException {
+		targetBundle("org.lib", "", List.of(), TWO_CALLS);
+		targetBundle("org.other", "", List.of(), "package org.other; class One { String s = String.format(\"%d\", 1); }");
 		Path app = project("com.x.app", "Bundle-ClassPath: ., lib/old.jar\n", List.of(), ApiCheckTest.CLEAN);
 		TestClasses.jar(app.resolve("lib/old.jar"), TestClasses.compile(tmp.resolve("classes-old"), TWO_CALLS));
 		check();
 
-		assertEquals(List.of("Third-party bundles and jars have calls that use the default charset. Java 21 uses UTF-8, and Java 8"
-				+ " uses the charset of the system. The number of calls: `com.x.app/lib/old.jar` (2), `org.lib` (2)."),
+		assertEquals(List.of("Target bundles, or jars inside bundles of the application, have calls that use the default charset."
+				+ " Java 21 uses UTF-8, and Java 8 uses the charset of the system. The number of calls: `com.x.app/lib/old.jar` (2),"
+				+ " `org.lib` (2)."),
 				findings("default-charset", "information"));
 		assertEquals(Map.of(), uses("default-charset", "information"));
 		assertEquals(1, findings("locale-data", "information").size());

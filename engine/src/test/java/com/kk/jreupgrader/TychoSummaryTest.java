@@ -44,11 +44,11 @@ class TychoSummaryTest extends TargetFixture {
 				"-Dmaven.repo.local=" + repository + " -D" + m.hidden("Option") + "=1\n");
 		TestWorkspace.write(app.resolve(".mvn/extensions.xml"), "<extensions><extension>" + TYCHO + "<artifactId>tycho-build"
 				+ "</artifactId><version>8.8.8-" + m.in("ExtensionVersion") + "</version></extension></extensions>");
-		Path libraries = repository.resolve("com/" + m.in("LibraryGroup") + "/library/1.0.0");
-		library(libraries.resolve("library-1.0.0.jar"), "com." + m.in("Library"), "1.0.0." + m.in("LibraryVersion"));
-		TestWorkspace.write(libraries.resolve("library-1.0.0.pom"), "<project><dependencies>"
+		Path folder = repository.resolve("com/" + m.in("TargetBundleGroup") + "/library/1.0.0");
+		targetBundle(folder.resolve("library-1.0.0.jar"), "com." + m.in("TargetBundle"), "1.0.0." + m.in("TargetBundleVersion"));
+		TestWorkspace.write(folder.resolve("library-1.0.0.pom"), "<project><dependencies>"
 				+ dependency("com." + m.in("OtherGroup"), m.in("OtherArtifact"), "1.0.0", "") + "</dependencies></project>");
-		library(repository.resolve("org/apache/lib/1.0.0/lib-1.0.0.jar"), "org.apache.lib",
+		targetBundle(repository.resolve("org/apache/lib/1.0.0/lib-1.0.0.jar"), "org.apache.lib",
 				"1.0.0." + m.in("PublicVersion"));
 		String compiled = "com." + m.in("CompiledModule");
 		String module = "com." + m.in("Module");
@@ -68,7 +68,7 @@ class TychoSummaryTest extends TargetFixture {
 				ApiCheckTest.JAXB.replace("com.x", "com." + m.in("Package")).replace("Reader", m.in("Class")));
 		pom(module, "eclipse-plugin", "<dependencies>"
 				+ dependency("com." + m.in("Group"), m.in("Artifact"), "1.0.0-" + m.in("Version"), "")
-				+ dependency("com." + m.in("LibraryGroup"), "library", "1.0.0", "")
+				+ dependency("com." + m.in("TargetBundleGroup"), "library", "1.0.0", "")
 				+ dependency("org.apache", "lib", "1.0.0", "") + "</dependencies>");
 		manifest(app.resolve(module), "com." + m.in("Bundle"), "");
 		TestWorkspace.write(app.resolve(module + "/build.properties"), "source.. = src/\n");
@@ -90,11 +90,11 @@ class TychoSummaryTest extends TargetFixture {
 		assertFalse(summary().contains(tmp.toString()), summary());
 		assertHas(summary(), "\nTycho: 8.8.8, 9.9.9\n");
 		assertHas(summary(), "\n    In 1 bundle of the application:\n      javax.xml.bind (2 uses)");
-		assertHas(summary(), "\n    In 2 third-party bundles (org.apache.lib 1.0.0, 1 other bundle):\n      javax.xml.bind (4 uses)");
+		assertHas(summary(), "\n    In 2 target bundles (org.apache.lib 1.0.0, 1 other bundle):\n      javax.xml.bind (4 uses)");
 	}
 
 	/** A bundle in the local Maven repository. */
-	void library(Path jar, String bsn, String version) throws IOException {
+	void targetBundle(Path jar, String bsn, String version) throws IOException {
 		Path classes = TestClasses.compile(tmp.resolve("classes-" + bsn), ApiCheckTest.JAXB);
 		TestWorkspace.write(classes.resolve("META-INF/MANIFEST.MF"), "Manifest-Version: 1.0\nBundle-SymbolicName: " + bsn
 				+ "\nBundle-Version: " + version + "\n");

@@ -26,8 +26,8 @@ import com.kk.pde2tycho.scan.WorkspaceContents;
 import com.kk.pde2tycho.xml.Xml;
 
 /**
- * The bundles of the target platform. For Maven and p2, the check calculates them from files that Eclipse, Maven and Tycho
- * left on this computer. It does not use the network.
+ * The target bundles. For Maven and p2, the check calculates them from files that Eclipse, Maven and Tycho left on this
+ * computer. It does not use the network.
  */
 final class TargetPlatform {
 
@@ -281,10 +281,10 @@ final class TargetPlatform {
 		unreadable.forEach(text -> findings.add(new Finding(FindingType.UNREADABLE_TARGET_PLATFORM, text + ".")));
 		if (!missing.isEmpty()) {
 			findings.add(new Finding(FindingType.TARGET_BUNDLES_MISSING, (missing.size() == 1
-					? "1 bundle of the target platform is not on this computer, so the check did not search it. It can have"
-							+ " blockers that this report does not show."
-					: missing.size() + " bundles of the target platform are not on this computer, so the check did not"
-							+ " search them. They can have blockers that this report does not show.")
+					? "1 target bundle is not on this computer, so the check did not search it. It can have blockers that this"
+							+ " report does not show."
+					: missing.size() + " target bundles are not on this computer, so the check did not search them. They can have"
+							+ " blockers that this report does not show.")
 					+ " It looked in the local Maven repository " + maven.repository + " and in the bundles that Eclipse keeps."
 					+ " Build the application, and run the check again. If Maven uses another local repository, give it with"
 					+ " the option `--maven-repository`.",

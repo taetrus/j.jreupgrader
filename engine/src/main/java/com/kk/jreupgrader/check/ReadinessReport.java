@@ -20,7 +20,7 @@ import com.kk.pde2tycho.scan.TargetBundle;
  * What the readiness check found, in a form for people and a form for programs.
  *
  * @param projectFolders the folder of each project of the application, also if the check could not read it
- * @param targetBundles  the bundles of the target platform that the check could read
+ * @param targetBundles  the target bundles that the check could read
  */
 public record ReadinessReport(ApplicationSource source, List<Path> projectFolders, List<String> equinoxVersions,
 		List<Bundle> bundles, List<TargetBundle> targetBundles, List<Project> otherProjects, List<WayToStart> waysToStart,
@@ -48,7 +48,7 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 			"Internal classes that only the Java 8 of one vendor has. The list of APIs comes from OpenJDK.",
 			"Classes that are not in the Java 8 runtime, for example those in `tools.jar`.",
 			"Wrong versions of the packages that bundles import and export. The check compares only the names.",
-			"Problems in another version of a target platform bundle. The check calculates which versions Maven and p2 choose, but"
+			"Problems in another version of a target bundle. The check calculates which versions Maven and p2 choose, but"
 					+ " it does not run them.",
 			"Settings of a Maven build that do not come from its files, for example profiles in `settings.xml` or options of the"
 					+ " command. They can change the bundles.",

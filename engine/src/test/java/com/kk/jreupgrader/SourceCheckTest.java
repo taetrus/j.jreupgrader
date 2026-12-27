@@ -90,11 +90,30 @@ class SourceCheckTest extends TychoFixture {
 		check();
 
 		String start = "Project `com.x.app` has 1 Java source file that is not valid UTF-8. The explicit encoding for it is `";
-		String end = "`. Folder: " + project;
-		assertEquals(Map.of(start + "ISO-8859-9" + end, List.of("src/com/x/A.java"), start + "windows-1254" + end,
-				List.of("src/com/x/B.java"), start + "UTF-8" + end, List.of("src/com/y/C.java")), named("source-not-utf8"));
+		String end = " Folder: " + project;
+		assertEquals(Map.of(start + "ISO-8859-9`." + end, List.of("src/com/x/A.java"), start + "windows-1254`." + end,
+				List.of("src/com/x/B.java"), start + "UTF-8`. The current build probably has the damage already: U+FFFD in place of"
+						+ " characters in the compiled classes. The upgrade does not change this file." + end,
+				List.of("src/com/y/C.java")), named("source-not-utf8"));
 		assertEquals(Map.of(), named("source-needs-encoding"));
 		assertEquals(Map.of(), named("source-encoding-not-set"));
+	}
+
+	/** The compiler of Eclipse and Tycho damage the text with each of these names. Ticket 10 has the runs. */
+	@Test
+	void theDamageOfTheCurrentBuildDoesNotDependOnTheNameForUtf8() throws IOException {
+		Path project = project("com.x.app");
+		TestWorkspace.write(project.resolve(RESOURCES), "encoding//src/a=utf-8\nencoding//src/b=UTF8\n");
+		for (String file : List.of("src/a/A.java", "src/a/B.java", "src/b/C.java")) {
+			source(project, file, TEXT, TURKISH);
+		}
+		check();
+
+		List<String> found = findings("source-not-utf8", "information");
+		assertEquals(2, found.size(), found.toString());
+		found.forEach(text -> assertHas(text, "The current build probably has the damage already"));
+		assertHas(String.join("\n", found), "The explicit encoding for them is `utf-8`.");
+		assertHas(String.join("\n", found), "The upgrade does not change these files.");
 	}
 
 	@Test

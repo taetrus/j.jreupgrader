@@ -39,7 +39,7 @@ abstract class ClassesFixture extends CheckFixture {
 	}
 
 	/** A jar in the target platform. */
-	Path library(String bsn, String headers, List<String> stubs, String... sources) throws IOException {
+	Path targetBundle(String bsn, String headers, List<String> stubs, String... sources) throws IOException {
 		Path classes = TestClasses.compile(tmp.resolve("classes-" + bsn), "8", stubs, sources);
 		TestWorkspace.write(classes.resolve("META-INF/MANIFEST.MF"), manifest(bsn, headers));
 		return TestClasses.jar(lib.resolve(bsn + ".jar"), classes);

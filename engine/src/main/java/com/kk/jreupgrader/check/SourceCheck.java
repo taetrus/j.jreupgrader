@@ -93,11 +93,15 @@ final class SourceCheck {
 
 	private static String explain(String encoding, boolean one) {
 		String files = one ? "it" : "them";
-		return encoding.isEmpty()
-				? ", and no explicit encoding for " + files + ". A build with Java 21 can stop there. It can also complete and put"
-						+ " U+FFFD in place of characters. The damage is then in the compiled classes, so no start option can"
-						+ " correct it. Set the encoding of the source files in the project."
-				: ". The explicit encoding for " + files + " is `" + encoding + "`.";
+		if (encoding.isEmpty()) {
+			return ", and no explicit encoding for " + files + ". A build with Java 21 can stop there. It can also complete and put"
+					+ " U+FFFD in place of characters. The damage is then in the compiled classes, so no start option can"
+					+ " correct it. Set the encoding of the source files in the project.";
+		}
+		// With another encoding, the files can be correct.
+		return ". The explicit encoding for " + files + " is `" + encoding + "`." + (!encoding.matches("(?i)utf-?8") ? ""
+				: " The current build probably has the damage already: U+FFFD in place of characters in the compiled classes."
+						+ " The upgrade does not change " + (one ? "this file." : "these files."));
 	}
 
 	/** The files in all source folders, also those for tests. The paths start at the project and have the separator "/". */

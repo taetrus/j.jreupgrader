@@ -29,15 +29,15 @@ class SummaryTest extends ClassesFixture {
 		project("com.x.api", OLD, List.of(), CLEAN);
 		project("com.x.own", "Bundle-RequiredExecutionEnvironment: XyzSE-1.8\n", List.of(), CLEAN);
 		project("com.x.nl", "", List.of(), CLEAN);
-		library("org.apache.old", "", List.of(), CLEAN);
-		library("com.y.lib", "", List.of(), CLEAN);
+		targetBundle("org.apache.old", "", List.of(), CLEAN);
+		targetBundle("com.y.lib", "", List.of(), CLEAN);
 		TestWorkspace.write(app.resolve("x.product"), "<product/>");
 		check();
 
 		assertHas(summary(), "\nApplication: PDE application\n");
 		assertHas(summary(), "\nEquinox: 3.13.0\n");
 		assertHas(summary(), "\nBundles of the application: 4 (JavaSE-1.8: 2, not declared: 1, other: 1)\n");
-		assertHas(summary(), "\nBundles of the target platform: 3 (known public vendors: 2, other bundles: 1)\n");
+		assertHas(summary(), "\nTarget bundles: 3 (known public vendors: 2, other bundles: 1)\n");
 		assertHas(summary(), "\nProjects that are not bundles: 1\n");
 		assertHas(summary(), "\nWays to start: 1\n");
 	}
@@ -129,7 +129,7 @@ class SummaryTest extends ClassesFixture {
 	}
 
 	@Test
-	void onlyThirdPartyBundlesOfPublicVendorsAreNamed() throws IOException {
+	void onlyTargetBundlesOfPublicVendorsAreNamed() throws IOException {
 		project("com.x.app", OLD, List.of(), ApiCheckTest.JAXB);
 		old("org.apache.axis", "1.4.0.v201005080400");
 		old("org.apache.axis", "1.4.1.private");
@@ -144,7 +144,7 @@ class SummaryTest extends ClassesFixture {
 				  api-gone: 7 findings
 				    In 1 bundle of the application:
 				      javax.xml.bind (2 uses): JAXBContext, Unmarshaller
-				    In 6 third-party bundles (javax 2.0.0, org.apache.axis 1.4.0, org.apache.axis 1.4.1,
+				    In 6 target bundles (javax 2.0.0, org.apache.axis 1.4.0, org.apache.axis 1.4.1,
 				        3 other bundles):
 				      sun.misc (6 uses): BASE64Encoder
 				""");
@@ -167,8 +167,8 @@ class SummaryTest extends ClassesFixture {
 		old("org.apache.own", "1.0.0");
 		check();
 
-		assertHas(summary(), "\nBundles of the target platform: 2 (known public vendors: 1, other bundles: 1)\n");
-		assertHas(summary(), "\n    In 1 third-party bundle (1 other bundle):\n      sun.misc (1 use)");
+		assertHas(summary(), "\nTarget bundles: 2 (known public vendors: 1, other bundles: 1)\n");
+		assertHas(summary(), "\n    In 1 target bundle (1 other bundle):\n      sun.misc (1 use)");
 		assertFalse(summary().contains("org.apache"), summary());
 	}
 
@@ -179,7 +179,7 @@ class SummaryTest extends ClassesFixture {
 		old("org.apache.lib", "1.2.3private");
 		check();
 
-		assertHas(summary(), "\n    In 3 third-party bundles (org.apache.lib 1.0.0, org.apache.lib 1.0.0,\n"
+		assertHas(summary(), "\n    In 3 target bundles (org.apache.lib 1.0.0, org.apache.lib 1.0.0,\n"
 				+ "        org.apache.lib unknown version):\n");
 	}
 
@@ -238,7 +238,7 @@ class SummaryTest extends ClassesFixture {
 		Path app = project("com.x.app", OLD, List.of(), calls);
 		TestClasses.jar(app.resolve("lib/old.jar"), TestClasses.compile(tmp.resolve("classes-old"), calls));
 		TestWorkspace.write(app.resolve("META-INF/MANIFEST.MF"), manifest("com.x.app", OLD + "Bundle-ClassPath: ., lib/old.jar\n"));
-		library("org.apache.lib", "", List.of(), calls);
+		targetBundle("org.apache.lib", "", List.of(), calls);
 		check();
 
 		assertHas(summary(), """
@@ -247,15 +247,34 @@ class SummaryTest extends ClassesFixture {
 				    In 1 bundle of the application:
 				      java.lang (2 uses): String.getBytes
 				      java.io (1 use): new FileReader
-				    In 2 third-party bundles (org.apache.lib 1.0.0, 1 other bundle):
+				    In 1 target bundle (org.apache.lib 1.0.0) and 1 jar inside bundles of the application:
 				      java.lang (4 uses): String.getBytes
 				      java.io (2 uses): new FileReader
 				  locale-data: 2 findings
 				    In 1 bundle of the application:
 				      java.lang (1 use): String.format
-				    In 2 third-party bundles (org.apache.lib 1.0.0, 1 other bundle):
+				    In 1 target bundle (org.apache.lib 1.0.0) and 1 jar inside bundles of the application:
 				      java.lang (2 uses): String.format
 				""");
+	}
+
+	/** Such a jar is not a target bundle. */
+	@Test
+	void theCallsInJarsOfTheApplicationAreCountedWithoutATargetBundle() throws IOException {
+		for (String bundle : List.of("com.x.one", "com.x.two")) {
+			Path app = project(bundle, OLD + "Bundle-ClassPath: ., lib/old.jar\n", List.of(), CLEAN);
+			TestClasses.jar(app.resolve("lib/old.jar"),
+					TestClasses.compile(tmp.resolve("classes-" + bundle), BehaviourCheckTest.TWO_CALLS));
+		}
+		check();
+
+		assertHas(summary(), """
+
+				  default-charset: 1 finding
+				    In 2 jars inside bundles of the application:
+				      java.lang (4 uses): String.getBytes
+				""");
+		assertFalse(summary().contains("old.jar"), summary());
 	}
 
 	@Test
@@ -304,14 +323,14 @@ class SummaryTest extends ClassesFixture {
 			old("org.apache.lib" + i, "1.0.0");
 		}
 		old("com.y.lib", "1.0.0");
-		library("org.osgi.two", "", List.of(ApiCheckTest.BASE64_STUB), ApiCheckTest.BASE64,
+		targetBundle("org.osgi.two", "", List.of(ApiCheckTest.BASE64_STUB), ApiCheckTest.BASE64,
 				ApiCheckTest.BASE64.replace("Codec", "Second"));
 		check();
 
 		String text = summary().replaceAll("\\s+", " ");
 		assertHas(text, " In 1 bundle of the application: javax.xml.bind.annotation (11 uses): XmlValue, XmlID, XmlIDREF, XmlList,"
 				+ " XmlMixed, XmlRegistry, XmlRootElement, XmlSchema, 2 more ");
-		assertHas(text, " In 14 third-party bundles (org.osgi.two 1.0.0, org.apache.lib10 1.0.0, org.apache.lib11 1.0.0,"
+		assertHas(text, " In 14 target bundles (org.osgi.two 1.0.0, org.apache.lib10 1.0.0, org.apache.lib11 1.0.0,"
 				+ " org.apache.lib12 1.0.0, org.apache.lib13 1.0.0, org.apache.lib14 1.0.0, org.apache.lib15 1.0.0,"
 				+ " org.apache.lib16 1.0.0, 5 more of public vendors, 1 other bundle): sun.misc (15 uses): BASE64Encoder ");
 		assertEquals(List.of(), summary().lines().filter(line -> line.length() > 100).toList());
@@ -387,9 +406,9 @@ class SummaryTest extends ClassesFixture {
 		SourceCheckTest.source(copy, "src/A.java", "// \u00fc", StandardCharsets.ISO_8859_1);
 		TestWorkspace.write(ws.project(m.in("DamagedProject"), "damaged").resolve("META-INF/MANIFEST.MF"), m.hidden("Text"));
 
-		old("com." + m.in("Library"), "1.0.0." + m.in("LibraryVersion"));
+		old("com." + m.in("TargetBundle"), "1.0.0." + m.in("TargetBundleVersion"));
 		old("org.apache.lib", "1.0.0." + m.in("PublicVersion"));
-		library("com." + m.in("Provider"), "Export-Package: javax.activation\n", List.of(),
+		targetBundle("com." + m.in("Provider"), "Export-Package: javax.activation\n", List.of(),
 				"package javax.activation; public interface DataSource { }");
 		Path outer = Files.createDirectories(tmp.resolve("outer"));
 		TestWorkspace.write(outer.resolve("META-INF/MANIFEST.MF"), manifest("com." + m.in("OuterBundle"),
@@ -398,7 +417,7 @@ class SummaryTest extends ClassesFixture {
 		Files.copy(lib.resolve("org.apache.lib_1.0.0." + m.in("PublicVersion") + ".jar"),
 				outer.resolve("lib/" + m.in("InnerJar") + ".jar"));
 		TestClasses.jar(lib.resolve("outer.jar"), outer);
-		library("com." + m.in("OtherLibrary"), "Import-Package: javax.activation\n", List.of(), "package com." + m.in("OtherPackage")
+		targetBundle("com." + m.in("OtherTargetBundle"), "Import-Package: javax.activation\n", List.of(), "package com." + m.in("OtherPackage")
 				+ """
 						; class Other {
 							Object provided = javax.activation.DataSource.class;

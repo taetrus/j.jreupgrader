@@ -40,19 +40,19 @@ class ApiCheckTest extends ClassesFixture {
 	}
 
 	@Test
-	void apisThatJava21LacksAreFoundInThirdPartyBundles() throws IOException {
-		Path jar = library("org.old", "", List.of(BASE64_STUB), BASE64, CLEAN);
+	void apisThatJava21LacksAreFoundInTargetBundles() throws IOException {
+		Path jar = targetBundle("org.old", "", List.of(BASE64_STUB), BASE64, CLEAN);
 		check();
 
 		assertEquals(Map.of("sun.misc.BASE64Encoder", List.of("com.x.Codec")), uses("api-gone", "blocks"));
-		assertHas(findings("api-gone", "blocks").get(0), "Bundle `org.old` 1.0.0 from the target platform uses");
+		assertHas(findings("api-gone", "blocks").get(0), "Target bundle `org.old` 1.0.0 uses");
 		assertHas(findings("api-gone", "blocks").get(0), "File: " + jar);
 	}
 
 	@Test
 	void aBundleWithNoProblemGivesNoFinding() throws IOException {
 		project("com.x.app", "Bundle-RequiredExecutionEnvironment: JavaSE-21\n", List.of(), CLEAN);
-		library("org.clean", "", List.of(), CLEAN.replace("com.x", "org.clean"));
+		targetBundle("org.clean", "", List.of(), CLEAN.replace("com.x", "org.clean"));
 		check();
 
 		List<Object> found = Json.asList(json().get("findings"));
@@ -314,7 +314,7 @@ class ApiCheckTest extends ClassesFixture {
 	/** Tests in Equinox showed this: the bundle must also import the package, or require the bundle that has it. */
 	@Test
 	void anApiThatAnotherBundleProvidesIsNotABlocker() throws IOException {
-		library("jakarta.annotation-api", "Export-Package: javax.annotation.sql;version=\"1.3.5\","
+		targetBundle("jakarta.annotation-api", "Export-Package: javax.annotation.sql;version=\"1.3.5\","
 				+ "javax.annotation;uses:=\"a,b\";version=\"1.3.5\"\n", List.of(), POST_CONSTRUCT);
 		project("com.x.imports", "Import-Package: org.x, javax.annotation;version=\"[1.0,2)\"\n", List.of(), ANNOTATED);
 		project("com.x.dynamic", "DynamicImport-Package: javax.*\n", List.of(), ANNOTATED);
@@ -339,7 +339,7 @@ class ApiCheckTest extends ClassesFixture {
 
 	@Test
 	void aBundleThatDoesNotExportThePackageDoesNotProvideIt() throws IOException {
-		library("org.private", "", List.of(), POST_CONSTRUCT, ANNOTATED);
+		targetBundle("org.private", "", List.of(), POST_CONSTRUCT, ANNOTATED);
 		project("com.x.app", "Import-Package: javax.annotation\n", List.of(), ANNOTATED);
 		check();
 
@@ -353,7 +353,7 @@ class ApiCheckTest extends ClassesFixture {
 	void anImportThatNoBundleProvidesBlocksTheUpgrade() throws IOException {
 		project("com.x.app", "Import-Package: org.x;version=\"[1,2)\", javax.xml.bind;version=\"[2,3)\","
 				+ " javax.jws;resolution:=optional,javax.annotation,javax.swing\n", List.of(), CLEAN);
-		library("jakarta.annotation-api", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
+		targetBundle("jakarta.annotation-api", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
 		check();
 
 		List<String> found = findings("import-gone", "blocks");
@@ -365,12 +365,12 @@ class ApiCheckTest extends ClassesFixture {
 	/** Tests in Equinox showed that a bundle sees all of these packages. */
 	@Test
 	void aRequiredBundleCanProvideAnApiInOtherWays() throws IOException {
-		library("a.other", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
-		library("jakarta.annotation-api", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
-		library("org.reexports", "Require-Bundle: org.x, jakarta.annotation-api;visibility:=reexport\n", List.of(), CLEAN);
-		library("org.host", "", List.of(), CLEAN);
-		library("org.hidden", "Require-Bundle: jakarta.annotation-api\n", List.of(), CLEAN);
-		library("org.fragment", "Fragment-Host: org.host\nExport-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
+		targetBundle("a.other", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
+		targetBundle("jakarta.annotation-api", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
+		targetBundle("org.reexports", "Require-Bundle: org.x, jakarta.annotation-api;visibility:=reexport\n", List.of(), CLEAN);
+		targetBundle("org.host", "", List.of(), CLEAN);
+		targetBundle("org.hidden", "Require-Bundle: jakarta.annotation-api\n", List.of(), CLEAN);
+		targetBundle("org.fragment", "Fragment-Host: org.host\nExport-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
 		project("com.x.second", "Require-Bundle: jakarta.annotation-api\n", List.of(), ANNOTATED);
 		project("com.x.reexport", "Require-Bundle: org.reexports\n", List.of(), ANNOTATED);
 		project("com.x.fragment", "Require-Bundle: org.host\n", List.of(), ANNOTATED);
@@ -410,7 +410,7 @@ class ApiCheckTest extends ClassesFixture {
 	void anInternalPackageThatAnotherBundleProvidesNeedsNoOption() throws IOException {
 		String internal = "package sun.security.x509; public class X500Name { }";
 		String user = "package com.x; public class Cert { Object name = new sun.security.x509.X500Name(); }";
-		library("org.copy", "Export-Package: sun.security.x509\n", List.of(), internal);
+		targetBundle("org.copy", "Export-Package: sun.security.x509\n", List.of(), internal);
 		project("com.x.imports", "Import-Package: sun.security.x509\n", List.of(internal), user);
 		project("com.x.host", "", List.of(), internal);
 		project("com.x.part", "Fragment-Host: com.x.host\n", List.of(internal), user);
@@ -439,7 +439,7 @@ class ApiCheckTest extends ClassesFixture {
 		project("com.x.fragment", "Fragment-Host: com.x.host;bundle-version=\"1.0.0\"\n", List.of(BASE64_STUB), BASE64,
 				ANNOTATED);
 		project("com.x.stub", "Fragment-Host: com.x.host\n", List.of(), BASE64_STUB);
-		library("jakarta.annotation-api", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
+		targetBundle("jakarta.annotation-api", "Export-Package: javax.annotation\n", List.of(), POST_CONSTRUCT);
 		check();
 
 		assertEquals(List.of(), findings("api-gone", "blocks"));

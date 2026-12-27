@@ -79,6 +79,8 @@ A report without a blocker does not show that the application is ready for Java 
 
 A completed check has the exit code 0, also if it finds a problem that blocks the upgrade. To find such a problem in a program, read `severity` in the JSON file.
 
+A target bundle is a bundle of the target platform that the application does not build. It can belong to your organization or to a third party. The check does not know who owns it. If the target platform has an exported copy of a bundle of the application, the check counts the copy as a target bundle.
+
 | Severity | `id` in the JSON file | Meaning |
 |---|---|---|
 | `blocks` | `equinox-too-old` | Equinox is lower than 3.13.0, the lowest version that worked in our tests with bundles for Java 21. |
@@ -101,7 +103,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `needs-change` | `execution-environment` | Bundles do not declare `JavaSE-21`, or they also declare other environments. |
 | `needs-change` | `unreadable-project` | The check could not read a project or a part of it, for example a linked folder of Eclipse. It can also be a module that has no manifest before the build, or a damaged settings file of Maven. |
 | `needs-change` | `unreadable-target-platform` | There is no target platform file, or the check could not read a part of the target platform. The workspace of a Tycho application can also use a different target file than the Maven build. |
-| `needs-change` | `target-bundles-missing` | Bundles of the target platform are not on this computer, so the check did not search them. They can have blockers that the report does not show. Build the application, and run the check again. |
+| `needs-change` | `target-bundles-missing` | Target bundles are not on this computer, so the check did not search them. They can have blockers that the report does not show. Build the application, and run the check again. |
 | `needs-change` | `target-locations-not-read` | The build can take each bundle of a p2 site. The check reads only Equinox from there, and what Equinox needs. The other bundles can have blockers that the report does not show. The check can search them if a target file has a list of the units. |
 | `needs-change` | `unreadable-start-file` | The check could not read a launch configuration, a product file, an `.ini` file or a script. It also does not search a file that is larger than 10 MB. |
 | `needs-change` | `other-folder-in-workspace` | A project of the Maven modules is also in the workspace, but in a different folder. The check reads only the folder of the module. |
@@ -115,7 +117,7 @@ A completed check has the exit code 0, also if it finds a problem that blocks th
 | `information` | `default-charset` | Calls use the default charset, for example to read a text file. Java 21 uses UTF-8, and Java 8 uses the charset of the system. |
 | `information` | `locale-data` | Calls use locale data to format or parse dates, times or numbers. This data is different in Java 21. |
 | `information` | `jvm-option-warning` | A start file has JVM options that Java 21 ignores or gives a warning for. An example is `-XX:+PrintGCDetails`. |
-| `information` | `source-not-utf8` | Java source files are not valid UTF-8, but the project has an explicit encoding for them. |
+| `information` | `source-not-utf8` | Java source files are not valid UTF-8, but the project has an explicit encoding for them. If this encoding is UTF-8, the current build probably has the damage already: U+FFFD in place of characters in the compiled classes. There is no damage if these characters are only in comments. The upgrade does not change these files. With a different encoding, the files can be correct. |
 | `information` | `source-encoding-not-set` | Projects have Java source files with text outside ASCII, but no explicit encoding. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
@@ -130,16 +132,16 @@ The summary helps other people to see which problems an application has. The che
 - The execution environments that Eclipse knows. The summary counts other ones as `other`.
 - The `id` of each kind of finding in the table above. The kind `other-launch` is not in the summary, because it does not show a problem with Java 21.
 - The JDK APIs and JVM options that are in the lists of the check. An option has no value. For a class in a package that Java 21 blocks, the summary has only the package, because the list does not have the classes.
-- The names and versions of third-party bundles, if the name matches the list of public vendors. The summary counts all others as "other bundles". A version has only its numbers.
+- The names and versions of target bundles, if the name matches the list of public vendors. The summary counts all others as "other bundles". A version has only its numbers.
 
 The summary does not use the texts of the full report. It does not name the bundles of the application. This is also true if a bundle has the name of a public vendor, or if the target platform has a copy of it. If a finding is of a kind that nobody permitted, the summary only counts it.
 
 **Read the summary completely before you share it. You decide if you can share it.** The check cannot know what is private for you:
 
-- A private bundle in the target platform can have a name that starts like a public one, for example `org.apache.example`. The summary then shows this name.
+- A private target bundle can have a name that starts like a public one, for example `org.apache.example`. The summary then shows this name.
 - The versions of the public bundles, or the number of bundles, can be private in your company.
 
-The summary shows the names with the most uses first. It shows at most 8 names in a list, and at most 20 packages or JVM options below each other. In `default-charset` and `locale-data`, a jar in a bundle of the application counts as a third-party bundle.
+The summary shows the names with the most uses first. It shows at most 8 names in a list, and at most 20 packages or JVM options below each other. In `default-charset` and `locale-data`, the calls in jars inside bundles of the application are in the same list as the calls in target bundles. The line above the list has the number of target bundles and the number of jars.
 
 The list of public vendors is `engine/src/main/resources/com/kk/jreupgrader/check/public-vendors.txt`. The permitted kinds of finding are in `Summary.java`.
 
@@ -179,7 +181,7 @@ The check searches the compiled classes of the bundles in the application and in
 - The check does not read the jar of a binary project, which is a plug-in that Eclipse imported without its source. It adds the bundle to the `no-classes` finding.
 - For a multi-release jar, the check reads the classes that Java 21 uses.
 - For each use, the finding has the API and the classes that use it. In `security-manager-used`, it has the bundle in place of the API. In `not-compiled`, it has the start of the error message of Eclipse. The text form shows at most 5 classes for each package, but it shows each place in `default-charset` and `locale-data`. The JSON file has all of them in `uses`.
-- A bundle of the target platform can be missing on this computer. If p2 metadata gives its packages, the check uses them. If not, such a bundle can provide an API that the report shows as missing.
+- A target bundle can be missing on this computer. If p2 metadata gives its packages, the check uses them. If not, such a bundle can provide an API that the report shows as missing.
 
 The list of missing APIs is `engine/src/main/resources/com/kk/jreupgrader/check/java-21-apis.txt`. The tool `engine/tools/ApiList.java` makes it from Java 8 and Java 21 runtimes for macOS, Windows and Linux. The comment in the tool shows how to run it.
 
@@ -189,7 +191,7 @@ Some code builds and starts on Java 21, but gives another result. The upgrade ke
 
 - For a bundle of the application, the finding has each place, for example `com.example.Reader:12`. The number is the line in the source file. If the class has no line numbers, the finding has only the class.
 - The name of a constructor starts with `new`, for example `new java.io.FileReader`.
-- For third-party bundles, the finding has only the number of calls. This is also for the jars inside a bundle of the application.
+- For target bundles, and for jars inside bundles of the application, the finding has only the number of calls.
 - A call that gives the charset is not a finding. If the code sets the charset later, for example with `setEncoding`, the call is a finding.
 - A call that gives the locale is a finding, because Java 21 has other data for the same locale.
 - For an object that formats, for example a `SimpleDateFormat`, the finding is the line that makes the object.
@@ -318,7 +320,7 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The search for missing APIs: tested on the compiled classes of the three applications and on 13 libraries from the time of Java 8. It was also tested on an Eclipse installation with 2,100 plug-ins.
 - The effect of `api-not-imported`, `jdk-internal-blocked`, `security-manager-set` and `equinox-too-old-for-security-manager`: tested with small bundles in Equinox on Java 21. The last one was tested with 17 versions of Equinox.
 - The calls in `default-charset` and `locale-data`: tested on macOS with Java 8 and Java 21, for 159 locales and with the system charset ISO-8859-9. The two `COMPAT` options restored the Java 8 results of these calls, with few exceptions. Ticket 05 in `.scratch/jreupgrader-v1/issues` has the numbers. Windows is not tested.
-- Source files that are not UTF-8: tested with the compilers of Java 21 and of Eclipse (ecj 3.29 and 3.46), and with Tycho 4.0.13. The compiler of Java 21 stops. The compiler of Eclipse and Tycho damage the text and do not stop.
+- Source files that are not UTF-8: tested with the compilers of Java 21 and of Eclipse (ecj 3.29 and 3.46), and with Tycho 4.0.13. The compiler of Java 21 stops. The compiler of Eclipse and Tycho damage the text and do not stop. The results are the same without an encoding and with the explicit encoding UTF-8. These tests ran on macOS.
 - The list of JVM options: tested on macOS with JDK 1.8.0_514 (x86_64) and JDK 21.0.13.1 (arm64 and x86_64), and on Windows with JDK 21.0.13. The test `JvmOptionListIT` failed on one computer with Windows 10 and JDK 21.0.2. In the test, Java did not start with 7 options that only give a warning on macOS, also with JDK 21.0.2. One of them, `-XX:+PrintGC`, was then started alone on the same computer, and Java gave only the warning. So the list is correct for this option. The cause of the failure in the test is not known. Java 8 on Windows is not tested. For the options that Java 21 on macOS does not know, we searched its JVM library for Windows. The library does not have their names.
 - JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
 - The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
@@ -326,6 +328,6 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The list of public vendors: compared with the bundles in one local Maven repository and one Eclipse installation. Bundles of other vendors are only counted.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.
 - Windows: tested with JDK 21.0.13 in GitHub Actions, only with the small workspaces of the tests. The job in `.github/workflows/build.yml` builds and tests after each push to `master`.
-- Windows 10: the readiness check ran on one real Tycho application with 26 bundles and a target platform with 547 bundles, with JDK 21.0.2. It took 50 seconds. Ticket 09 has the result. The build ran with an installed Maven 3.9.16 and a mirror. The Maven Wrapper could not download Maven, because the network does not permit access to `repo.maven.apache.org`, and we did not test `MVNW_REPOURL` there.
+- Windows 10: the readiness check ran on one real Tycho application with 26 bundles and 547 target bundles, with JDK 21.0.2. It took 50 seconds. Ticket 09 has the result. The build ran with an installed Maven 3.9.16 and a mirror. The Maven Wrapper could not download Maven, because the network does not permit access to `repo.maven.apache.org`, and we did not test `MVNW_REPOURL` there.
 - Windows can refuse symbolic links to a normal user. The tests that need links are then skipped, which is not tested.
 - A mirror without access to the public repository, or with a login: not tested.

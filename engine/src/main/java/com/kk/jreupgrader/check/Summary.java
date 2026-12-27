@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.kk.jreupgrader.check.Fact.Owner;
+import com.kk.jreupgrader.check.Fact.OwnerKind;
 
 /**
  * The part of the result that a developer can share. It must not have private information. Thus it does not take a text from
@@ -106,8 +107,8 @@ final class Summary {
 		line("Equinox: " + versions(report.equinoxVersions()));
 		line("Bundles of the application: " + report.bundles().size() + environments(report.bundles()));
 		long known = report.targetBundles().stream().filter(b -> isPublic(b.bsn())).count();
-		line("Bundles of the target platform: " + report.targetBundles().size() + " (known public vendors: " + known
-				+ ", other bundles: " + (report.targetBundles().size() - known) + ")");
+		line("Target bundles: " + report.targetBundles().size() + " (known public vendors: " + known + ", other bundles: "
+				+ (report.targetBundles().size() - known) + ")");
 		line("Projects that are not bundles: " + report.otherProjects().size());
 		line("Ways to start: " + report.waysToStart().size());
 	}
@@ -140,21 +141,30 @@ final class Summary {
 
 	private void facts(List<Fact> facts) {
 		names("    ", facts.stream().filter(Fact::isOption).toList());
-		List<Fact> own = facts.stream().filter(f -> !f.isOption() && f.owner().application()).toList();
+		List<Fact> own = facts.stream().filter(f -> !f.isOption() && f.owner().kind() == OwnerKind.BUNDLE_OF_APPLICATION)
+				.toList();
 		if (!own.isEmpty()) {
 			line("    In " + count(own.stream().map(Fact::owner).distinct().count(), "bundle") + " of the application:");
 			names("      ", own);
 		}
-		List<Fact> thirdParty = facts.stream().filter(f -> !f.isOption() && !f.owner().application()).toList();
-		if (!thirdParty.isEmpty()) {
-			List<Owner> bundles = mostUsed(thirdParty.stream().map(Fact::owner));
-			List<String> known = bundles.stream().filter(b -> isPublic(b.bsn())).map(b -> b.bsn() + " " + version(b.version()))
-					.toList();
-			int others = bundles.size() - known.size();
-			line("    In " + count(bundles.size(), "third-party bundle") + " (" + shortened(known, " of public vendors")
-					+ (known.isEmpty() || others == 0 ? "" : ", ") + (others == 0 ? "" : count(others, "other bundle")) + "):");
-			names("      ", thirdParty);
+		List<Fact> notOwn = facts.stream().filter(f -> !f.isOption() && f.owner().kind() != OwnerKind.BUNDLE_OF_APPLICATION)
+				.toList();
+		if (!notOwn.isEmpty()) {
+			List<Owner> owners = mostUsed(notOwn.stream().map(Fact::owner));
+			List<Owner> bundles = owners.stream().filter(o -> o.kind() == OwnerKind.TARGET_BUNDLE).toList();
+			int jars = owners.size() - bundles.size();
+			line("    In " + (bundles.isEmpty() ? "" : targetBundles(bundles)) + (bundles.isEmpty() || jars == 0 ? "" : " and ")
+					+ (jars == 0 ? "" : count(jars, "jar") + " inside bundles of the application") + ":");
+			names("      ", notOwn);
 		}
+	}
+
+	private String targetBundles(List<Owner> bundles) {
+		List<String> known = bundles.stream().filter(b -> isPublic(b.bsn())).map(b -> b.bsn() + " " + version(b.version()))
+				.toList();
+		int others = bundles.size() - known.size();
+		return count(bundles.size(), "target bundle") + " (" + shortened(known, " of public vendors")
+				+ (known.isEmpty() || others == 0 ? "" : ", ") + (others == 0 ? "" : count(others, "other bundle")) + ")";
 	}
 
 	/** A JVM option, or a package of the JDK with the name of a class or member. {@code name} can be empty. */

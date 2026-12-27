@@ -36,6 +36,7 @@ class TargetPlatformTest extends TargetFixture {
 		assertEquals(1, findings("equinox-too-old", "blocks").size());
 		assertEquals(List.of("org.eclipse.platform:org.eclipse.osgi:3.10.0"), missing());
 		String finding = findings("target-bundles-missing", "needs-change").get(0);
+		assertHas(finding, "1 target bundle is not on this computer");
 		assertHas(finding, "can have blockers that this report does not show");
 		assertHas(finding, tmp.resolve("home/.m2/repository").toString());
 	}

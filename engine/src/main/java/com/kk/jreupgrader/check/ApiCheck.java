@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.kk.jreupgrader.check.Fact.Owner;
+import com.kk.jreupgrader.check.Fact.OwnerKind;
 import com.kk.pde2tycho.scan.Manifests;
 import com.kk.pde2tycho.scan.TargetBundle;
 
@@ -84,7 +85,8 @@ final class ApiCheck {
 		}
 
 		Searched(MissingBundle bundle) {
-			this(new Owner(bundle.bsn(), bundle.version(), false), "", null, Map.of("Export-Package", String.join(",", bundle.packages())));
+			this(new Owner(bundle.bsn(), bundle.version(), OwnerKind.TARGET_BUNDLE), "", null,
+					Map.of("Export-Package", String.join(",", bundle.packages())));
 		}
 
 		private Searched(Owner owner, String title, Path file, Map<String, String> headers) {
@@ -163,18 +165,18 @@ final class ApiCheck {
 		BehaviourCheck behaviour = new BehaviourCheck(findings);
 		for (Bundle bundle : application) {
 			Path project = Path.of(bundle.path());
-			Searched searched = new Searched(new Owner(bundle.name(), bundle.version(), true),
+			Searched searched = new Searched(new Owner(bundle.name(), bundle.version(), OwnerKind.BUNDLE_OF_APPLICATION),
 					"Bundle `" + bundle.name() + "` " + bundle.version(), project);
 			BundleClasses read = BundleClasses.ofProject(project, searched.headers, tycho);
 			check.search(searched, read);
 			behaviour.application(searched.owner, searched.title, file(searched), read);
 		}
 		for (TargetBundle bundle : target) {
-			Searched searched = new Searched(new Owner(bundle.bsn(), bundle.version(), false),
-					"Bundle `" + bundle.bsn() + "` " + bundle.version() + " from the target platform", bundle.file());
+			Searched searched = new Searched(new Owner(bundle.bsn(), bundle.version(), OwnerKind.TARGET_BUNDLE),
+					"Target bundle `" + bundle.bsn() + "` " + bundle.version(), bundle.file());
 			BundleClasses read = BundleClasses.ofTargetBundle(bundle.file(), searched.headers);
 			check.search(searched, read);
-			behaviour.thirdParty(searched.owner, read);
+			behaviour.targetBundle(searched.owner, read);
 		}
 		check.report();
 		behaviour.report();
