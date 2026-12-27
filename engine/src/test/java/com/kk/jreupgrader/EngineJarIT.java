@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarFile;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -31,9 +32,18 @@ class EngineJarIT {
 	}
 
 	private Result java(String... args) throws Exception {
+		return java(Map.of(), args);
+	}
+
+	private Result java(Map<String, String> environment, String... args) throws Exception {
 		List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
 		command.addAll(List.of(args));
-		Process process = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true).start();
+		ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true);
+		environment.forEach((name, value) -> {
+			builder.environment().keySet().removeIf(name::equalsIgnoreCase); // Windows can have "Path"
+			builder.environment().put(name, value);
+		});
+		Process process = builder.start();
 		String output = new String(process.getInputStream().readAllBytes());
 		return new Result(process.waitFor(), output);
 	}
@@ -67,6 +77,44 @@ class EngineJarIT {
 		Result result = java("-cp", "jreupgrader.jar", "com.kk.pde2tycho.Main", "scan", "ws", "--offline");
 		assertTrue(result.output().contains("Scanned 0 project(s)"), result.output());
 		assertEquals(0, result.exitCode());
+	}
+
+	/** A workspace with a start file that git tracks and one that it does not track. Returns the report. */
+	private String checkInGit(Map<String, String> environment) throws Exception {
+		Path project = new TestWorkspace(tmp).bundle("com.x.app", "com.x.app");
+		TestWorkspace.write(project.resolve("tracked.sh"), "java -XX:MaxPermSize=1m");
+		CheckFixture.repository(project, ".");
+		TestWorkspace.write(project.resolve("copy.sh"), "java -XX:MaxPermSize=1m");
+		Result result = java(environment, "-jar", "jreupgrader.jar", "check", "ws");
+		assertEquals(0, result.exitCode(), result.output());
+		return Files.readString(tmp.resolve("readiness-report.md"));
+	}
+
+	@Test
+	void theCheckReadsAllStartFilesOnAComputerWithoutGit() throws Exception {
+		String report = checkInGit(Map.of("PATH", Files.createDirectory(tmp.resolve("empty")).toString()));
+		assertTrue(report.contains("`tracked.sh:1`") && report.contains("`copy.sh:1`"), report);
+		assertTrue(report.contains("- The check does not know which start files in this folder git tracks, because git does not"
+				+ " start ("), report);
+	}
+
+	/** Git refuses to read a repository of another user. This variable is for the tests of git. */
+	@Test
+	void theCheckReadsAllStartFilesOfARepositoryOfAnotherUser() throws Exception {
+		String report = checkInGit(Map.of("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1", "GIT_CONFIG_GLOBAL",
+				tmp.resolve("none").toString(), "GIT_CONFIG_NOSYSTEM", "1"));
+		assertTrue(report.contains("`tracked.sh:1`") && report.contains("`copy.sh:1`"), report);
+		assertTrue(report.contains(", because git refuses to read the repository (fatal: "), report);
+	}
+
+	/** Git gives these variables to a hook. They must not lead the check to another repository. */
+	@Test
+	void theVariablesOfAnotherRepositoryAreIgnored() throws Exception {
+		Path other = Files.createDirectory(tmp.resolve("other"));
+		CheckFixture.repository(other);
+		String report = checkInGit(Map.of("GIT_DIR", other.resolve(".git").toString(), "GIT_WORK_TREE", other.toString(),
+				"GIT_INDEX_FILE", other.resolve(".git/index").toString()));
+		assertTrue(report.contains("`tracked.sh:1`") && !report.contains("`copy.sh:1`"), report);
 	}
 
 	/** The JDK cannot read XZ, so the jar must contain the library for it. */

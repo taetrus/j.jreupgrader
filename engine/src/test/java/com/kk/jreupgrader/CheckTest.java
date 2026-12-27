@@ -542,8 +542,9 @@ class CheckTest extends CheckFixture {
 		bundle("com.x.b", "This line is not a header\n");
 		equinox("3.13.0");
 		ws.launch("Local", launch(OSGI, ""));
-		assertEquals(0, new ProcessBuilder("git", "init", "-q", inGit.toString()).inheritIO().start().waitFor());
-		assertEquals(0, new ProcessBuilder("git", "-C", inGit.toString(), "add", ".").inheritIO().start().waitFor());
+		TestWorkspace.write(inGit.resolve("tracked.sh"), "java -jar a.jar");
+		repository(inGit, ".");
+		TestWorkspace.write(inGit.resolve("new.sh"), "java -jar a.jar");
 		TestWorkspace.write(inGit.resolve("New.java"), "class New {}");
 		Path lock = ws.root.resolve(".metadata/.lock");
 		Map<String, String> before;
@@ -560,6 +561,7 @@ class CheckTest extends CheckFixture {
 		assertEquals(before, after);
 		assertTrue(before.size() > 20, before.keySet().toString());
 		assertHas(text(), "`com.x.a`");
+		assertEquals(1, findings("start-files-not-read", "information").size());
 	}
 
 	/** Without this, a report with no blocker looks like permission to upgrade. */

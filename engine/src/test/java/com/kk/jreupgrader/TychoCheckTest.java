@@ -263,9 +263,7 @@ class TychoCheckTest extends TychoFixture {
 	/** The names that a finding lists. */
 	List<String> listed(String id, String severity) throws IOException {
 		assertEquals(1, findings(id, severity).size(), json().toString());
-		Object finding = Json.asList(json().get("findings")).stream().filter(f -> id.equals(Json.getString(f, "id")))
-				.findFirst().orElseThrow();
-		return Json.asList(Json.get(finding, "uses")).stream().map(u -> Json.getString(u, "name")).toList();
+		return listed(id);
 	}
 
 	@Test

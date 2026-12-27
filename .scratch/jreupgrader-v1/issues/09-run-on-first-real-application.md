@@ -87,7 +87,7 @@ Conclusion for the next steps: the first real application is a heavy Tycho appli
 
 ### Tests on macOS after this result
 
-**Start files outside the modules.** We put a `runtime` folder and an `install` folder with start files into a copy of a small Tycho application. The check reported all of these files. The cause is `notOfTheBuild` in `ReadinessCheck.java`: it uses the nearest folder with a `pom.xml`. For a folder without its own `pom.xml`, this is the root folder of the build. The error is not corrected yet. The rule is now decided: the check reads only the start files that git tracks, and the launch configurations in `.metadata`.
+**Start files outside the modules.** We put a `runtime` folder and an `install` folder with start files into a copy of a small Tycho application. The check reported all of these files. The cause is `notOfTheBuild` in `ReadinessCheck.java`: it uses the nearest folder with a `pom.xml`. For a folder without its own `pom.xml`, this is the root folder of the build. Ticket 11 corrected this error: the check reads only the start files that git tracks, and the launch configurations in `.metadata`.
 
 **JavaFX.** We put `jfxrt.jar` from a Java 8 runtime with JavaFX (Zulu 8.0.514) into a test bundle. For three packages, the summary above has exactly two times the number of uses:
 

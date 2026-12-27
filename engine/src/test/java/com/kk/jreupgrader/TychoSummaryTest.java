@@ -81,6 +81,8 @@ class TychoSummaryTest extends TargetFixture {
 				+ "</groupId><artifactId>" + m.in("Parent") + "</artifactId><version>1.0.0-" + m.in("ParentVersion") + "</version></parent>"
 				+ "<artifactId>" + withoutParent + "</artifactId><packaging>eclipse-plugin</packaging></project>");
 		TestWorkspace.write(app.resolve(damaged + "/pom.xml"), "<project><" + m.hidden("Text"));
+		repository(app, ".");
+		TestWorkspace.write(app.resolve(m.in("RuntimeFolder") + "/" + m.hidden("Copy") + ".sh"), "java -XX:MaxPermSize=1m");
 		ws.bundle(m.hidden("Project"), "com." + m.in("OnlyInWorkspace"));
 		ws.bundle(m.in("OtherFolder"), "com." + m.in("Bundle"));
 		checkApplication("--workspace", ws.root.toString());

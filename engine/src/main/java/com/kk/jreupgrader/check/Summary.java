@@ -56,6 +56,7 @@ final class Summary {
 		permit("file", FindingType.SOURCE_NEEDS_ENCODING, FindingType.SOURCE_NOT_UTF8);
 		permit("project", FindingType.SOURCE_ENCODING_NOT_SET, FindingType.OTHER_FOLDER_IN_WORKSPACE, FindingType.ONLY_IN_MAVEN,
 				FindingType.ONLY_IN_WORKSPACE);
+		permit("folder", FindingType.START_FILES_NOT_READ, FindingType.START_FILES_WITHOUT_GIT);
 	}
 
 	/** The start of the names of public bundles. */

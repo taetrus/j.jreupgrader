@@ -22,7 +22,7 @@ import com.kk.pde2tycho.scan.WorkspaceContents;
 import com.kk.pde2tycho.scan.WorkspaceScanner;
 import com.kk.pde2tycho.xml.Xml;
 
-/** Lists what blocks the upgrade of one application. Only reads: it changes nothing and starts nothing. */
+/** Lists what blocks the upgrade of one application. Only reads: it changes nothing and does not start the application. */
 public final class ReadinessCheck {
 
 	private static final String JAVA_21 = "JavaSE-21";
@@ -51,9 +51,10 @@ public final class ReadinessCheck {
 		}
 		WorkspaceScanner scanner = new WorkspaceScanner(ArtifactResolver.OFFLINE, eclipseHome, List.of(), progress -> {
 		});
+		TrackedFiles tracked = new TrackedFiles();
 		WorkspaceContents contents = null;
 		if (builds.isEmpty()) {
-			contents = scanner.read(workspace);
+			contents = scanner.read(workspace, tracked::select);
 			builds = TychoBuild.find(contents.projectFolders(), repository, findings);
 		}
 		List<Path> modules = builds.stream().flatMap(b -> b.modules.stream()).toList();
@@ -62,7 +63,8 @@ public final class ReadinessCheck {
 			for (TychoBuild build : builds) {
 				targetFiles.addAll(build.targetFiles(findings));
 			}
-			contents = scanner.readModules(modules, targetFiles, workspace);
+			tracked = new TrackedFiles(); // the first scan also found files in the output of the modules
+			contents = scanner.readModules(modules, targetFiles, workspace, tracked::select);
 		}
 		List<Project> all = contents.inventory().projects();
 		List<Project> projects = builds.isEmpty() ? all : in(modules, all);
@@ -97,6 +99,7 @@ public final class ReadinessCheck {
 		ApiCheck.run(bundles, !builds.isEmpty(), platform.bundles(), platform.missing(), equinoxVersions, findings);
 		SourceCheck.run(projects, builds, findings);
 		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
+		tracked.report(contents.projectFolders(), findings);
 		JvmOptionCheck.run(startFiles, findings);
 		executionEnvironments(bundles, findings);
 		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles, platform.bundles(),

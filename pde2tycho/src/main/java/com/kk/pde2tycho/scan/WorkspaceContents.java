@@ -20,7 +20,7 @@ import com.kk.pde2tycho.model.Inventory;
  * @param targetVariables       replaces variables such as ${project_loc} in the text of a target file. Gives null if one of
  *                              them has no value.
  * @param startFiles            also the launches that carry no bundle list, the product files, .ini files and
- *                              scripts
+ *                              scripts. Without the files that the caller of the scan does not want.
  * @param unread                what is missing because the scan could not read it
  */
 public record WorkspaceContents(Inventory inventory, List<Path> projectFolders, List<Path> workspaceFolders,

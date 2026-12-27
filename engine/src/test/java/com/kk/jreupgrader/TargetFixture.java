@@ -56,9 +56,7 @@ abstract class TargetFixture extends TychoFixture {
 	}
 
 	List<String> missing() throws IOException {
-		return Json.asList(json().get("findings")).stream()
-				.filter(f -> "target-bundles-missing".equals(Json.getString(f, "id")))
-				.flatMap(f -> Json.asList(Json.get(f, "uses")).stream()).map(u -> Json.getString(u, "name")).toList();
+		return listed("target-bundles-missing");
 	}
 
 	void assertAllRead() throws IOException {

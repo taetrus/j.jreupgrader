@@ -34,9 +34,9 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 
 	/** Remove an item when the check covers it. Until then, a report without a blocker is not a permission to upgrade. */
 	private static final List<String> NOT_CHECKED_YET = List.of(
-			"Start files that are not in a project of the application, for example a start script on a production computer. They can"
-					+ " have JVM options that stop Java 21 from starting, so look at them too. For a Tycho application, the projects"
-					+ " are the Maven modules.",
+			"Start files that are not in a project of the application, or that git does not track, for example a start script on a"
+					+ " production computer. They can have JVM options that stop Java 21 from starting, so look at them too. For a"
+					+ " Tycho application, the projects are the Maven modules.",
 			"JVM options in other files, for example `pom.xml`, `.mvn/jvm.config`, `Info.plist` and `.vbs`, and in the environment"
 					+ " variables of a computer.",
 			"The list of ways to start does not have start scripts. The check searches them only for JVM options.");

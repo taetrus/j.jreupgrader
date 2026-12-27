@@ -91,6 +91,25 @@ abstract class CheckFixture {
 		}
 	}
 
+	/** Runs git in a folder. */
+	static void git(Path folder, String... args) throws IOException {
+		List<String> command = new ArrayList<>(List.of("git", "-C", folder.toString()));
+		command.addAll(List.of(args));
+		try {
+			assertEquals(0, new ProcessBuilder(command).inheritIO().start().waitFor(), command.toString());
+		} catch (InterruptedException e) {
+			throw new IOException(e);
+		}
+	}
+
+	/** Makes a git repository that tracks these files and folders. */
+	static void repository(Path folder, String... tracked) throws IOException {
+		git(folder, "init", "-q");
+		for (String path : tracked) {
+			git(folder, "add", path);
+		}
+	}
+
 	void assertHas(String text, String part) {
 		assertTrue(text.contains(part), () -> "no \"" + part + "\" in:\n" + text);
 	}
@@ -105,6 +124,12 @@ abstract class CheckFixture {
 				.filter(f -> id.equals(Json.getString(f, "id"))).toList();
 		found.forEach(f -> assertEquals(severity, Json.getString(f, "severity")));
 		return found.stream().map(f -> Json.getString(f, "text")).toList();
+	}
+
+	/** What the findings with this id list, for example bundles or folders. */
+	List<String> listed(String id) throws IOException {
+		return Json.asList(json().get("findings")).stream().filter(f -> id.equals(Json.getString(f, "id")))
+				.flatMap(f -> Json.asList(Json.get(f, "uses")).stream()).map(use -> Json.getString(use, "name")).toList();
 	}
 
 	/** Makes a target platform from a folder with one Equinox for each version. Returns the folder. */

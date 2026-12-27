@@ -36,7 +36,9 @@ java -jar engine/target/jreupgrader.jar --help
 
 ## Readiness check
 
-The readiness check lists what blocks the upgrade of an application to Java 21. It changes nothing in the application and does not start it. You can run it while Eclipse is open and with uncommitted changes. The projects do not have to be in git. The check does not use the network.
+The readiness check lists what blocks the upgrade of an application to Java 21. It changes nothing in the application and does not start it. You can run it while Eclipse is open and with uncommitted changes. The check does not use the network.
+
+If the projects are in git, install git on the computer that runs the check. The check asks git which start files belong to the application. The projects do not have to be in git. See [Start files](#start-files).
 
 For a PDE application, give the check the Eclipse workspace:
 
@@ -120,6 +122,8 @@ A target bundle is a bundle of the target platform that the application does not
 | `information` | `source-not-utf8` | Java source files are not valid UTF-8, but the project has an explicit encoding for them. If this encoding is UTF-8, the current build probably has the damage already: U+FFFD in place of characters in the compiled classes. There is no damage if these characters are only in comments. The upgrade does not change these files. With a different encoding, the files can be correct. |
 | `information` | `source-encoding-not-set` | Projects have Java source files with text outside ASCII, but no explicit encoding. |
 | `information` | `no-classes` | Bundles have no compiled classes, for example bundles with only translations. |
+| `information` | `start-files-not-read` | Folders have start files that git does not track. The check does not read these files. |
+| `information` | `start-files-without-git` | The check could not ask git about the start files in these folders. A finding can thus be about a copy that does not belong to the application. The text gives the reason. |
 | `information` | `other-launch` | A launch configuration does not start the application, for example a JUnit test. It can also be a product file that is not in a Maven module. |
 | `information` | `maven-build` | Bundles have a `pom.xml`, but no build with Tycho has them as modules. The finding is also for modules that are only in a Maven profile, and for profiles that the check does not read. It can also be for a workspace with more than one Maven build. |
 
@@ -212,6 +216,31 @@ An encoding that only the Eclipse workspace has is not explicit, because it is n
 
 For a `source-needs-encoding` finding, set the encoding that the files have in one of these settings. The options `-Dfile.encoding=COMPAT` and `-Djava.locale.providers=COMPAT` do not help here, because the damaged text is in the compiled classes.
 
+### Start files
+
+A start file is a launch configuration, a product file, an `.ini` file or a script. The table in [JVM options](#jvm-options) has the names of these files.
+
+An application folder can also contain copies of such files, for example in a runtime folder or in an install package. These copies do not belong to the application. The check reads only these start files:
+
+- The start files that git tracks in the projects of the application. A file that you added with `git add` counts, also before the commit.
+- The launch configurations that Eclipse keeps in the `.metadata` folder of the workspace. Git does not have to track them.
+
+For a Tycho application, git must track the start file, and the start file must also be in a Maven module. A launch configuration that is not in a Maven project also counts, because Eclipse can keep it in any folder.
+
+A start file that git does not track is not a way to start and has no findings of its own. The finding `start-files-not-read` names its folder. If a complete folder is not in git, the finding names only this folder, and not the folders in it. Look for a new file that you did not add to git yet. Add it, and run the check again.
+
+Each project can have its own git repository, and a repository can be inside another one.
+
+In these cases, the check cannot ask git. It then does not know which start files are copies, so it also reads the copies:
+
+- The project is not in a git repository. It can also be a folder in the project, for example a symbolic link to a folder outside the repository.
+- Git is not installed, or it is not on the `PATH`.
+- Git refuses to read the repository, for example because the folder belongs to another user.
+
+The finding `start-files-without-git` names the folders and gives the reason. The result for the other projects does not change. For a Tycho application, the rule for Maven modules also applies in these cases.
+
+The only git command that the check runs is `git ls-files`. In our tests, the check did not change the repository or its index. The check also turns off the setting `core.fsmonitor` for this command. With this setting, git can start a program.
+
 ### JVM options
 
 Java 21 does not start if it gets an option that it refuses. The check searches for such options in these files:
@@ -225,7 +254,7 @@ Java 21 does not start if it gets an option that it refuses. The check searches 
 | PowerShell script | `*.ps1` | `#` and `<# #>` |
 | Script for macOS | `*.sh`, `*.command`, and files without an extension that start with `#!` | `#` |
 
-- The check reads these files in the projects of the application, but not in the output of a build. It also reads the launch configurations that the workspace has.
+- The check reads these files as [Start files](#start-files) describes. It does not read the output of a build.
 - Look at start files in other places yourself, for example a start script on a production computer. The report reminds you of this.
 - A finding is for one file. In `uses`, it has each option, and its places with the line, for example `run.bat:12`.
 - The check searches the text and does not run a script. It also finds an option in a part that never runs, or in a command for a different program. In a shell script, it can find an option in a comment after text in quotes that has more than one line.
@@ -323,6 +352,7 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - Source files that are not UTF-8: tested with the compilers of Java 21 and of Eclipse (ecj 3.29 and 3.46), and with Tycho 4.0.13. The compiler of Java 21 stops. The compiler of Eclipse and Tycho damage the text and do not stop. The results are the same without an encoding and with the explicit encoding UTF-8. These tests ran on macOS.
 - The list of JVM options: tested on macOS with JDK 1.8.0_514 (x86_64) and JDK 21.0.13.1 (arm64 and x86_64), and on Windows with JDK 21.0.13. The test `JvmOptionListIT` failed on one computer with Windows 10 and JDK 21.0.2. In the test, Java did not start with 7 options that only give a warning on macOS, also with JDK 21.0.2. One of them, `-XX:+PrintGC`, was then started alone on the same computer, and Java gave only the warning. So the list is correct for this option. The cause of the failure in the test is not known. Java 8 on Windows is not tested. For the options that Java 21 on macOS does not know, we searched its JVM library for Windows. The library does not have their names.
 - JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
+- The start files that git tracks: tested on macOS with git 2.56.1. The tests have names with spaces and with characters outside ASCII, and a repository inside another one. They also have a computer without git, and a repository that git refuses. On a copy of a real application, we added a runtime folder and an install folder with start files. Before this rule, the report had 3 blockers from these copies. Now it has none. Windows is not tested yet for this rule.
 - The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
 - The summary: tests put private markers in a PDE application and in a Tycho application. The markers were in names, versions, option values, settings and damaged files. No marker was in the summary. For a real Eclipse installation with 2,104 bundles, the summary had 97 lines.
 - The list of public vendors: compared with the bundles in one local Maven repository and one Eclipse installation. Bundles of other vendors are only counted.

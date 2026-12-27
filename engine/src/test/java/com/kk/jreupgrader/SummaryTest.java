@@ -309,6 +309,21 @@ class SummaryTest extends ClassesFixture {
 		assertHas(summary(), "\n  source-encoding-not-set: 1 finding, 1 project\n");
 	}
 
+	/** The number shows that a blocker can come from a copy, or that a new file is not in git yet. */
+	@Test
+	void theFoldersWithStartFilesOutsideGitAreCounted() throws IOException {
+		Path app = project("com.x.app", OLD, List.of(), CLEAN);
+		repository(app, ".");
+		for (String file : List.of("runtime/run.sh", "runtime/copy/run.sh", "install/run.sh")) {
+			TestWorkspace.write(app.resolve(file), "java -jar a.jar\n");
+		}
+		TestWorkspace.write(project("com.x.other", OLD, List.of(), CLEAN).resolve("run.sh"), "java -jar a.jar\n");
+		check();
+
+		assertHas(summary(), "\n  start-files-not-read: 1 finding, 2 folders\n");
+		assertHas(summary(), "\n  start-files-without-git: 1 finding, 1 folder\n");
+	}
+
 	/** The developer must read all of it before sharing it. */
 	@Test
 	void longListsStartWithTheMostUsedNamesAndAreShortened() throws IOException {
@@ -395,6 +410,10 @@ class SummaryTest extends ClassesFixture {
 		TestWorkspace.write(app.resolve(m.in("Launcher") + ".ini"), "-vmargs\n-XX:MaxPermSize=" + m.hidden("Value") + "\n");
 		TestWorkspace.write(app.resolve(m.in("Product") + ".product"), "<product/>");
 		TestWorkspace.write(app.resolve(m.in("DamagedProduct") + ".product"), "<product " + m.in("Xml") + "/>");
+		Path damaged = ws.project(m.hidden("ProjectInGit"), m.in("DamagedRepository"));
+		TestWorkspace.write(damaged.resolve("run.sh"), "java -jar a.jar");
+		repository(damaged, ".");
+		TestWorkspace.write(damaged.resolve(".git/config"), m.hidden("GitConfig") + "[");
 		ws.launch(m.in("Launch"), launch(CheckTest.OSGI, "<stringAttribute key=\"org.eclipse.jdt.launching.VM_ARGUMENTS\""
 				+ " value=\"-XX:PermSize=" + m.hidden("Value") + "\"/>"));
 		ws.launch(m.in("OtherLaunch"), launch("com." + m.in("LaunchType"), ""));

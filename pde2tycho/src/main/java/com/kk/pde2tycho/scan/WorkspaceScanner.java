@@ -75,15 +75,16 @@ public final class WorkspaceScanner {
 	}
 
 	public Inventory scan(Path workspace) throws IOException {
-		return read(workspace).inventory();
+		return read(workspace, file -> true).inventory();
 	}
 
 	public static boolean isWorkspace(Path folder) {
 		return Files.isDirectory(folder.resolve(".metadata/.plugins"));
 	}
 
-	public WorkspaceContents read(Path workspace) throws IOException {
-		return read(workspace, List.of(), null);
+	/** @param wanted true for a start file in a project that the scan must read. It always reads those in .metadata. */
+	public WorkspaceContents read(Path workspace, Predicate<Path> wanted) throws IOException {
+		return read(workspace, List.of(), null, wanted);
 	}
 
 	/**
@@ -91,12 +92,16 @@ public final class WorkspaceScanner {
 	 *
 	 * @param workspace   can be null
 	 * @param targetFiles the target files that the Maven build uses, in place of the active one of the workspace
+	 * @param wanted      true for a start file in a module or project that the scan must read. It always reads those in
+	 *                    .metadata.
 	 */
-	public WorkspaceContents readModules(List<Path> modules, List<Path> targetFiles, Path workspace) throws IOException {
-		return read(workspace, modules, targetFiles);
+	public WorkspaceContents readModules(List<Path> modules, List<Path> targetFiles, Path workspace,
+			Predicate<Path> wanted) throws IOException {
+		return read(workspace, modules, targetFiles, wanted);
 	}
 
-	private WorkspaceContents read(Path workspace, List<Path> modules, List<Path> targetFiles) throws IOException {
+	private WorkspaceContents read(Path workspace, List<Path> modules, List<Path> targetFiles, Predicate<Path> wanted)
+			throws IOException {
 		if (workspace != null && !isWorkspace(workspace)) {
 			throw new IOException(workspace + " is not an Eclipse workspace (no .metadata/.plugins)");
 		}
@@ -125,7 +130,7 @@ public final class WorkspaceScanner {
 		if (targetFiles != null && workspace != null) {
 			compareActiveTarget(plugins, locations, targetFiles, log);
 		}
-		List<StartFile> startFiles = readStartFiles(plugins, locations, new HashSet<>(modules), log);
+		List<StartFile> startFiles = readStartFiles(plugins, locations, new HashSet<>(modules), wanted, log);
 		List<Launch> launches = readLaunches(startFiles, plugins, groupId, log);
 		return new WorkspaceContents(new Inventory(workspace == null ? null : workspace.toString(), groupId,
 				"1.0.0-SNAPSHOT", TYCHO_VERSION, DEFAULT_ENVIRONMENTS, projects, target, launches, warnings),
@@ -451,14 +456,15 @@ public final class WorkspaceScanner {
 
 	// ---- launches ------------------------------------------------------------
 
-	private static List<StartFile> readStartFiles(Path plugins, Map<String, Path> locations, Set<Path> modules, ScanLog log)
-			throws IOException {
+	private static List<StartFile> readStartFiles(Path plugins, Map<String, Path> locations, Set<Path> modules,
+			Predicate<Path> wanted, ScanLog log) throws IOException {
 		Map<Path, String> files = new TreeMap<>();
-		if (plugins != null) {
-			collectStartFiles(plugins.resolve("org.eclipse.debug.core/.launches"), modules, files, log);
-		}
 		for (Path project : locations.values()) {
 			collectStartFiles(project, modules, files, log);
+		}
+		files.keySet().removeIf(wanted.negate());
+		if (plugins != null) {
+			collectStartFiles(plugins.resolve("org.eclipse.debug.core/.launches"), modules, files, log);
 		}
 		List<StartFile> startFiles = new ArrayList<>();
 		for (Map.Entry<Path, String> entry : files.entrySet()) {
