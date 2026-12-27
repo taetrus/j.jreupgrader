@@ -61,7 +61,7 @@ public final class ReadinessCheck {
 		if (!builds.isEmpty()) {
 			List<Path> targetFiles = new ArrayList<>();
 			for (TychoBuild build : builds) {
-				targetFiles.addAll(build.targetFiles(findings));
+				targetFiles.addAll(build.targetFiles());
 			}
 			tracked = new TrackedFiles(); // the first scan also found files in the output of the modules
 			contents = scanner.readModules(modules, targetFiles, workspace, tracked::select);
@@ -91,7 +91,7 @@ public final class ReadinessCheck {
 		platform.resolve();
 		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
 		List<WayToStart> waysToStart = waysToStart(startFiles, findings);
-		BundlesInUse inUse = BundlesInUse.find(waysToStart, contents.unread(), bundles, platform, findings);
+		BundlesInUse inUse = BundlesInUse.find(waysToStart, contents.unread(), projects, platform, findings);
 		platform.report(inUse, findings);
 		if (!builds.isEmpty() && platform.bundles().isEmpty() && platform.missing().isEmpty()
 				&& findings.stream().noneMatch(f -> f.type() == FindingType.UNREADABLE_TARGET_PLATFORM)) {
@@ -169,7 +169,7 @@ public final class ReadinessCheck {
 	private static FindingType type(Unread.Kind kind) {
 		return switch (kind) {
 			case PROJECT -> FindingType.UNREADABLE_PROJECT;
-			case TARGET_PLATFORM -> FindingType.UNREADABLE_TARGET_PLATFORM;
+			case TARGET_PLATFORM, WORKSPACE_TARGET_PLATFORM -> FindingType.UNREADABLE_TARGET_PLATFORM;
 			case START_FILE -> FindingType.UNREADABLE_START_FILE;
 		};
 	}

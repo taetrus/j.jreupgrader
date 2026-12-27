@@ -1,12 +1,16 @@
 package com.kk.jreupgrader.check;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.kk.jreupgrader.check.StartContents.Added;
+import com.kk.pde2tycho.model.Project;
 import com.kk.pde2tycho.scan.TargetBundle;
 import com.kk.pde2tycho.scan.Unread;
 
@@ -29,7 +33,7 @@ final class BundlesInUse {
 	/**
 	 * @param unread what the scan could not read
 	 */
-	static BundlesInUse find(List<WayToStart> ways, List<Unread> unread, List<Bundle> application, TargetPlatform platform,
+	static BundlesInUse find(List<WayToStart> ways, List<Unread> unread, List<Project> application, TargetPlatform platform,
 			List<Finding> findings) {
 		List<TargetBundle> target = Stream.concat(platform.bundles().stream(),
 				platform.missing().stream().filter(MissingBundle::isNameKnown).map(MissingBundle::withoutFile)).toList();
@@ -37,17 +41,24 @@ final class BundlesInUse {
 		result.inUse.addAll(platform.bundlesWithOtherName());
 		Set<String> launches = ways.stream().filter(way -> way.start().isLaunch()).map(WayToStart::name)
 				.collect(Collectors.toSet());
-		Set<String> projects = application.stream().map(Bundle::name).collect(Collectors.toSet());
+		Set<String> projects = application.stream().filter(p -> p.kind().isBundle()).map(Project::bsn)
+				.collect(Collectors.toSet());
+		Map<Added, RequiredBundles> required = new EnumMap<>(Added.class);
 		for (WayToStart way : ways) {
-			StartContents contents = StartContents.read(way.start());
+			StartContents contents = StartContents.read(way.start(), application);
 			if (contents.unknown() != null) {
 				result.notKnown(way, contents.unknown());
 			}
 			contents.launches().stream().filter(name -> !launches.contains(name)).forEach(name -> result.notKnown(way,
 					"it starts the launch configuration `" + name + "`, which is not one of the ways to start in this report"));
+			if (contents.added() != Added.NOBODY) {
+				required.computeIfAbsent(contents.added(), added -> new RequiredBundles(application, platform, added))
+						.addTo(result.inUse, contents).forEach(reason -> result.notKnown(way, reason));
+				continue;
+			}
 			// A project that is not here can be a target bundle on this computer.
 			contents.bundles().stream().filter(entry -> !entry.workspace() || !projects.contains(entry.bsn()))
-					.forEach(entry -> result.inUse.addAll(select(entry, target)));
+					.forEach(entry -> result.inUse.addAll(entry.select(target, TargetBundle::bsn, TargetBundle::version)));
 		}
 		unread.stream().filter(u -> u.kind() == Unread.Kind.START_FILE).forEach(u -> result.notKnown
 				.add("The check did not read a start file, which can contain any target bundle." + ALL + " " + u.text()));
@@ -62,13 +73,6 @@ final class BundlesInUse {
 
 	private void notKnown(WayToStart way, String reason) {
 		notKnown.add("The check does not know which target bundles `" + way.file() + "` contains, because " + reason + "." + ALL);
-	}
-
-	private static List<TargetBundle> select(StartContents.Entry entry, List<TargetBundle> target) {
-		List<TargetBundle> all = target.stream().filter(b -> b.bsn().equals(entry.bsn())).toList();
-		List<TargetBundle> named = all.stream()
-				.filter(b -> entry.version() != null && OsgiVersion.isSame(b.version(), entry.version())).toList();
-		return named.isEmpty() ? all : named; // without the named version, Eclipse can start another one
 	}
 
 	boolean contains(MissingBundle bundle) {

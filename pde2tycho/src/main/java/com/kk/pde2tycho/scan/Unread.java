@@ -4,6 +4,8 @@ package com.kk.pde2tycho.scan;
 public record Unread(Kind kind, String text) {
 
 	public enum Kind {
-		PROJECT, TARGET_PLATFORM, START_FILE
+		PROJECT, TARGET_PLATFORM,
+		/** The target platform that only the workspace uses, and not the Maven build. */
+		WORKSPACE_TARGET_PLATFORM, START_FILE
 	}
 }

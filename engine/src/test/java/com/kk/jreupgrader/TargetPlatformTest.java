@@ -313,6 +313,30 @@ class TargetPlatformTest extends TargetFixture {
 		assertHas(findings("unreadable-target-platform", "needs-change").get(0), "no target platform");
 	}
 
+	/** The report must not say that a bundle is not in use if the check does not know all bundles of the build. */
+	@Test
+	void theBundlesOfAProductOfATychoApplicationAreSeparate() throws IOException {
+		TestJars.bundle(mavenArtifact("org.eclipse.platform", "org.eclipse.osgi", "3.23.0", ""), "org.eclipse.osgi", "3.23.0");
+		TestJars.bundle(mavenArtifact("org.y", "lib", "1", ""), "org.y.lib", "1.0.0");
+		application(mavenLocation("none", EQUINOX, dependency("org.y", "lib", "1", "")));
+		Path product = app.resolve("com.x.app/app.product");
+		TestWorkspace.write(product, "<product><plugins><plugin id=\"com.x.app\"/></plugins></product>");
+		repository(app, ".");
+		inWorkspace(app.resolve("com.x.target"));
+		equinox("3.8.0"); // the workspace uses another target file, which says nothing about the build
+		checkApplication("--workspace", ws.root.toString());
+		assertEquals(List.of(), findings("bundles-in-use-not-known", "information"));
+		assertHas(text(), "Target bundles in use: 1. Not in use: 1.");
+
+		String site = "<repositories><repository><layout>p2</layout><url>" + tmp.resolve("site").toUri()
+				+ "</url></repository></repositories>";
+		TestWorkspace.write(tmp.resolve("site/content.xml"), P2TargetPlatformTest.metadata());
+		pom("com.x.app", "eclipse-plugin", site);
+		checkApplication();
+		assertHas(findings("bundles-in-use-not-known", "information").toString(),
+				"the check does not know all bundles of the target platform");
+	}
+
 	@Test
 	void anotherTargetFileInTheWorkspaceIsReported() throws IOException {
 		application(mavenLocation("none", EQUINOX));

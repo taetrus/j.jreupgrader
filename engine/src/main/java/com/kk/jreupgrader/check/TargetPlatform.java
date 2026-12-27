@@ -5,8 +5,10 @@ import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,8 +24,10 @@ import java.util.stream.Stream;
 
 import org.w3c.dom.Element;
 
+import com.kk.jreupgrader.check.P2Unit.Capability;
 import com.kk.pde2tycho.scan.Manifests;
 import com.kk.pde2tycho.scan.TargetBundle;
+import com.kk.pde2tycho.scan.Unread;
 import com.kk.pde2tycho.scan.WorkspaceContents;
 import com.kk.pde2tycho.xml.Xml;
 
@@ -43,7 +47,9 @@ final class TargetPlatform {
 	enum PlainJar {
 		/** Make a bundle from it that exports all of its packages. */
 		WRAP,
-		/** The same, but the target file gives the bundle a name, which the check does not read. */
+		/** The same, but instructions in the target file can give the bundle requirements, which the check does not read. */
+		WRAP_WITH_INSTRUCTIONS,
+		/** The same, but the instructions give the bundle a name, which the check also does not read. */
 		WRAP_WITH_OTHER_NAME,
 		/** Leave it out. */
 		IGNORE,
@@ -54,7 +60,13 @@ final class TargetPlatform {
 	private final LocalMaven maven;
 	private final P2Sites sites;
 	private final Map<Path, TargetBundle> bundles = new LinkedHashMap<>();
-	private final Set<TargetBundle> withOtherName = new HashSet<>();
+
+	/** Bundles that Eclipse and Tycho make from jars without a manifest of a bundle. */
+	private final Map<TargetBundle, PlainJar> wrapped = new HashMap<>();
+
+	private final List<P2Unit> otherUnits = new ArrayList<>();
+	private final List<String> implicitDependencies;
+	private final boolean foldersComplete;
 
 	/** Bundles with a known version that are not on this computer, by the name that the report has for them. */
 	private final Map<String, MissingBundle> missing = new LinkedHashMap<>();
@@ -78,7 +90,68 @@ final class TargetPlatform {
 		this.sites = new P2Sites(maven.repository, workspace);
 		this.selected = contents.selectedInTarget();
 		this.variables = contents.targetVariables();
+		this.implicitDependencies = contents.implicitDependencies();
+		this.foldersComplete = contents.unread().stream().noneMatch(unread -> unread.kind() == Unread.Kind.TARGET_PLATFORM);
 		contents.targetBundles().forEach(bundle -> bundles.put(bundle.file(), bundle));
+		contents.targetFolders().forEach(this::addFeatures);
+	}
+
+	/** Without the folders "features" and "plugins", p2 also finds features in the folder itself. */
+	private void addFeatures(Path folder) {
+		boolean inOwnFolder = Files.isDirectory(folder.resolve("features"));
+		if (!inOwnFolder && Files.isDirectory(folder.resolve("plugins"))) {
+			return;
+		}
+		List<Path> files = List.of();
+		try (Stream<Path> found = Files.list(inOwnFolder ? folder.resolve("features") : folder)) {
+			files = found.filter(file -> Files.isDirectory(file) || file.toString().endsWith(".jar")).sorted().toList();
+		} catch (IOException e) {
+			unreadable.add("Cannot read the features in " + folder + " (" + e.getMessage() + ")");
+		}
+		for (Path file : files) {
+			try {
+				addFeature(file);
+			} catch (IOException e) {
+				if (inOwnFolder) { // if not, the scan reports a damaged jar as a bundle
+					unreadable.add("Cannot read the feature " + file + " (" + e.getMessage() + ")");
+				}
+			}
+		}
+	}
+
+	/** Returns false if the file is not a feature. */
+	private boolean addFeature(Path file) throws IOException {
+		P2Unit feature = P2Publisher.feature(file);
+		return feature != null && otherUnits.add(feature);
+	}
+
+	/** The features, and other units of p2 that are not target bundles. For example, bundles with only source code. */
+	List<P2Unit> otherUnits() {
+		return List.copyOf(otherUnits);
+	}
+
+	/**
+	 * Jars without a manifest of a bundle, if the check does not know what their bundles need. Without instructions in the
+	 * target file, everything that such a bundle needs is optional.
+	 */
+	Set<TargetBundle> bundlesWithUnknownNeeds(boolean withOptional) {
+		return wrapped.keySet().stream().filter(bundle -> withOptional || wrapped.get(bundle) != PlainJar.WRAP)
+				.collect(Collectors.toSet());
+	}
+
+	/** The names of the bundles that Eclipse adds to a launch configuration. */
+	List<String> implicitDependencies() {
+		return implicitDependencies;
+	}
+
+	void addUnreadable(String text) {
+		unreadable.add(text);
+	}
+
+	/** False if the application can have target bundles that are not in {@link #bundles()} or {@link #missing()}. */
+	boolean isComplete() {
+		return foldersComplete && unreadable.isEmpty() && withoutList.isEmpty()
+				&& missing.values().stream().allMatch(MissingBundle::isNameKnown);
 	}
 
 	/** The bundles that the check can read. */
@@ -88,7 +161,8 @@ final class TargetPlatform {
 
 	/** The bundles that can have a different name in a launch configuration. */
 	Set<TargetBundle> bundlesWithOtherName() {
-		return Set.copyOf(withOtherName);
+		return wrapped.keySet().stream().filter(bundle -> wrapped.get(bundle) == PlainJar.WRAP_WITH_OTHER_NAME)
+				.collect(Collectors.toSet());
 	}
 
 	List<MissingBundle> missing() {
@@ -132,7 +206,7 @@ final class TargetPlatform {
 				unreadable.add("The target platform has the unit " + id + " " + version + ", which is not in the p2 site "
 						+ String.join(", ", addresses));
 			} else if (id.equals(EQUINOX) && range != null && range.isExact()) {
-				addP2Bundle(id, version, Set.of()); // the target file gives the version, so the metadata is not necessary
+				addP2Bundle(id, version, List.of()); // the target file gives the version, so the metadata is not necessary
 			}
 		}
 	}
@@ -158,10 +232,12 @@ final class TargetPlatform {
 
 	/** Adds the bundles that p2 takes for all locations together. Call this after the last location. */
 	void resolve() {
-		P2Selection selection = new P2Selection(units.values().stream().flatMap(List::stream).toList());
+		P2Selection selection = new P2Selection(units.values().stream().flatMap(List::stream).toList(), false);
 		for (P2Unit unit : selection.choose(requested)) {
-			if (unit.bundle() && !unit.isSource()) {
-				addP2Bundle(unit.id(), unit.version().text(), unit.packages());
+			if (!unit.bundle() || unit.isSource()) {
+				otherUnits.add(unit);
+			} else {
+				addP2Bundle(unit.id(), unit.version().text(), unit.provides());
 			}
 		}
 		if (sitesComplete) { // if not, the site that is missing is already a finding
@@ -170,11 +246,11 @@ final class TargetPlatform {
 		}
 	}
 
-	private void addP2Bundle(String id, String version, Set<String> packages) {
+	private void addP2Bundle(String id, String version, List<Capability> provides) {
 		Path file = sites.bundle(id, version);
 		if (file == null) {
 			if (selected.test(new TargetBundle(null, id, version))) {
-				missing.put(id + " " + version, new MissingBundle(id, version, packages, true));
+				missing.put(id + " " + version, new MissingBundle(id, version, provides, true));
 			}
 		} else {
 			add(file, PlainJar.REPORT, id, version);
@@ -194,23 +270,26 @@ final class TargetPlatform {
 		};
 		String scopes = location.getAttribute("includeDependencyScopes") + "," + oldScope;
 		addArtifacts(dependencies, depth, Set.of(scopes.split("[,\\s]+")), switch (location.getAttribute("missingManifest")) {
-			case "generate" -> hasOtherName(location) ? PlainJar.WRAP_WITH_OTHER_NAME : PlainJar.WRAP;
+			case "generate" -> wrap(location);
 			case "ignore" -> PlainJar.IGNORE;
 			default -> PlainJar.REPORT;
 		});
 	}
 
 	/** The target file can have instructions in the form of a properties file. m2e then does not use its default ones. */
-	private static boolean hasOtherName(Element location) {
-		return Pom.find(location, "instructions").map(Element::getTextContent).filter(text -> !text.isBlank()).anyMatch(text -> {
-			Properties instructions = new Properties();
-			try {
-				instructions.load(new StringReader(text));
-			} catch (IOException | IllegalArgumentException e) {
-				return true;
-			}
-			return !DEFAULT_NAME.equals(instructions.getProperty("Bundle-SymbolicName"));
-		});
+	private static PlainJar wrap(Element location) {
+		return Pom.find(location, "instructions").map(Element::getTextContent).filter(text -> !text.isBlank()).findFirst()
+				.map(text -> {
+					Properties instructions = new Properties();
+					try {
+						instructions.load(new StringReader(text));
+					} catch (IOException | IllegalArgumentException e) {
+						return PlainJar.WRAP_WITH_OTHER_NAME;
+					}
+					return !DEFAULT_NAME.equals(instructions.getProperty("Bundle-SymbolicName")) ? PlainJar.WRAP_WITH_OTHER_NAME
+							: "*;resolution:=optional".equals(instructions.getProperty("Import-Package")) ? PlainJar.WRAP
+									: PlainJar.WRAP_WITH_INSTRUCTIONS;
+				}).orElse(PlainJar.WRAP);
 	}
 
 	/** Adds Maven artifacts and their dependencies. */
@@ -261,7 +340,7 @@ final class TargetPlatform {
 		}
 		Path jar = maven.file(artifact.groupId(), artifact.artifactId(), artifact.version(), artifact.fileEnding(".jar"));
 		if (!Files.isRegularFile(jar)) {
-			missing.put(artifact.coordinates(), new MissingBundle(artifact.artifactId(), artifact.version(), Set.of(), false));
+			missing.put(artifact.coordinates(), new MissingBundle(artifact.artifactId(), artifact.version(), List.of(), false));
 			return;
 		}
 		add(jar, plain, DEFAULT_NAME.replace("${mvnGroupId}", artifact.groupId()).replace("${mvnArtifactId}",
@@ -273,18 +352,21 @@ final class TargetPlatform {
 		try {
 			Map<String, String> headers = Manifests.ofBundle(file);
 			String bsn = Manifests.names(headers.get("Bundle-SymbolicName")).stream().findFirst().orElse(null);
+			if (bsn == null && addFeature(file)) {
+				return;
+			}
 			if (bsn == null && plain == PlainJar.REPORT) {
 				unreadable.add("Target jar " + file + " is not a bundle, so the check did not search it");
 			}
-			if (bsn == null && plain != PlainJar.WRAP && plain != PlainJar.WRAP_WITH_OTHER_NAME) {
+			if (bsn == null && (plain == PlainJar.REPORT || plain == PlainJar.IGNORE)) {
 				return;
 			}
 			TargetBundle bundle = bsn == null ? new TargetBundle(file, name, version)
 					: new TargetBundle(file, bsn, headers.getOrDefault("Bundle-Version", "0.0.0").trim());
 			if (selected.test(bundle)) {
 				bundles.put(file, bundle);
-				if (bsn == null && plain == PlainJar.WRAP_WITH_OTHER_NAME) {
-					withOtherName.add(bundle);
+				if (bsn == null) {
+					wrapped.put(bundle, plain);
 				}
 			}
 		} catch (IOException e) {

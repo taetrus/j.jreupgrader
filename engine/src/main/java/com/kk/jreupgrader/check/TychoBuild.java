@@ -52,6 +52,7 @@ final class TychoBuild {
 	private final Set<Path> visited = new HashSet<>();
 	private final Set<String> missingParents = new TreeSet<>();
 	private final List<String> unreadable = new ArrayList<>();
+	private final Set<String> unreadTargets = new LinkedHashSet<>();
 	private final List<Path> onlyInProfile = new ArrayList<>();
 
 	/** The version of the extension that makes the POMs of modules without one. Null if the build does not use it. */
@@ -281,37 +282,36 @@ final class TychoBuild {
 	}
 
 	/** The target files that the modules name in the configuration of Tycho. */
-	List<Path> targetFiles(List<Finding> findings) {
+	List<Path> targetFiles() {
 		Set<Path> files = new LinkedHashSet<>();
-		Set<String> unread = new LinkedHashSet<>();
 		for (Pom pom : poms) {
 			for (Element artifact : targetElements(pom, "artifact")) {
-				targetFile(Pom.dependency(artifact, pom::replace), unread).ifPresent(files::add);
+				targetFile(Pom.dependency(artifact, pom::replace), unreadTargets).ifPresent(files::add);
 			}
 			for (Element file : targetElements(pom, "file")) {
-				existing(pom.folder().resolve(pom.replace(file.getTextContent().trim())).normalize(), unread)
+				existing(pom.folder().resolve(pom.replace(file.getTextContent().trim())).normalize(), unreadTargets)
 						.ifPresent(files::add);
 			}
 			for (Element uri : targetElements(pom, "uri")) {
 				String address = pom.replace(uri.getTextContent().trim());
 				try {
-					existing(Path.of(URI.create(P2Sites.address(address))), unread).ifPresent(files::add);
+					existing(Path.of(URI.create(P2Sites.address(address))), unreadTargets).ifPresent(files::add);
 				} catch (IllegalArgumentException | FileSystemNotFoundException e) {
-					unread.add("The check cannot read the target file " + address + ", because this is not the address of a file"
+					unreadTargets.add("The check cannot read the target file " + address + ", because this is not the address of a file"
 							+ " on this computer");
 				}
 			}
 			if (!targetConfiguration(pom, "filters").isEmpty()) {
-				unread.add("The configuration of the target platform in " + pom.file + " or its parents has filters, which the"
+				unreadTargets.add("The configuration of the target platform in " + pom.file + " or its parents has filters, which the"
 						+ " check does not read. The report can have bundles that Tycho leaves out");
 			}
 		}
-		unread.forEach(text -> findings.add(new Finding(FindingType.UNREADABLE_TARGET_PLATFORM, text + ".")));
 		return List.copyOf(files);
 	}
 
 	/** Adds the parts of the target platform that are in the POMs and not in a target file. */
 	void addTo(TargetPlatform platform) {
+		unreadTargets.forEach(platform::addUnreadable);
 		for (Pom pom : poms) {
 			if (WITHOUT_BUNDLES.contains(pom.packaging())) {
 				continue;

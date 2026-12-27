@@ -24,9 +24,12 @@ public final class TargetReader {
 
 	/**
 	 * Verbatim Maven/InstallableUnit location elements, plus every jar and every unpacked bundle of
-	 * Directory/Profile locations. {@code selection} is null if the target uses all of its bundles.
+	 * Directory/Profile locations. {@code folders} has the folders of these locations. {@code implicit}
+	 * has the names of the bundles that Eclipse adds to a launch. {@code selection} is null if the target uses all of its
+	 * bundles.
 	 */
-	record Content(List<String> locations, List<Path> jars, List<Path> unpacked, List<Selected> selection) {
+	record Content(List<String> locations, List<Path> folders, List<Path> jars, List<Path> unpacked,
+			List<String> implicit, List<Selected> selection) {
 
 		boolean selects(TargetBundle bundle) {
 			return selection == null || selection.stream().anyMatch(s -> s.id().equals(bundle.bsn())
@@ -46,6 +49,7 @@ public final class TargetReader {
 	static Content read(Path targetFile, Variables vars, ScanLog log) throws IOException {
 		Element root = Xml.parse(targetFile).getDocumentElement();
 		List<String> locations = new ArrayList<>();
+		List<Path> folders = new ArrayList<>();
 		List<Path> jars = new ArrayList<>();
 		List<Path> unpacked = new ArrayList<>();
 		if (Xml.children(root, "locations").stream().allMatch(group -> Xml.children(group, "location").isEmpty())) {
@@ -57,9 +61,9 @@ public final class TargetReader {
 				String type = location.getAttribute("type");
 				switch (type) {
 					case "Maven", "InstallableUnit" -> locations.add(Xml.toString(location));
-					case "Directory" -> addDirectoryBundles(location.getAttribute("path"), vars, jars, unpacked, log);
+					case "Directory" -> addDirectoryBundles(location.getAttribute("path"), vars, folders, jars, unpacked, log);
 					case "Profile" -> {
-						addDirectoryBundles(location.getAttribute("path"), vars, jars, unpacked, log);
+						addDirectoryBundles(location.getAttribute("path"), vars, folders, jars, unpacked, log);
 						log.warnings.add("Target location " + location.getAttribute("path") + " is a Profile: it pulls in a"
 								+ " whole Eclipse installation (often hundreds of jars, all vendored when not on Maven"
 								+ " Central). It is best replaced by a p2 site (InstallableUnit) location listing only"
@@ -71,7 +75,9 @@ public final class TargetReader {
 				}
 			}
 		}
-		return new Content(locations, jars, unpacked, selection(root, targetFile, log));
+		List<String> implicit = Xml.children(root, "implicitDependencies").stream()
+				.flatMap(e -> Xml.children(e, "plugin").stream()).map(e -> e.getAttribute("id")).toList();
+		return new Content(locations, folders, jars, unpacked, implicit, selection(root, targetFile, log));
 	}
 
 	private static List<Selected> selection(Element root, Path targetFile, ScanLog log) {
@@ -89,8 +95,8 @@ public final class TargetReader {
 				.map(e -> new Selected(e.getAttribute("id"), e.getAttribute("version"))).toList();
 	}
 
-	private static void addDirectoryBundles(String rawPath, Variables vars, List<Path> jars, List<Path> unpacked,
-			ScanLog log) throws IOException {
+	private static void addDirectoryBundles(String rawPath, Variables vars, List<Path> folders, List<Path> jars,
+			List<Path> unpacked, ScanLog log) throws IOException {
 		String path = substitute(rawPath, vars);
 		if (path == null) {
 			log.unread(Unread.Kind.TARGET_PLATFORM, "Target location " + rawPath + " uses a variable scan cannot resolve; skipped"
@@ -102,6 +108,7 @@ public final class TargetReader {
 			log.unread(Unread.Kind.TARGET_PLATFORM, "Target location " + dir + " does not exist; skipped");
 			return;
 		}
+		folders.add(dir);
 		int before = jars.size() + unpacked.size();
 		addBundles(dir, jars, unpacked, log.warnings);
 		if (Files.isDirectory(dir.resolve("plugins"))) {

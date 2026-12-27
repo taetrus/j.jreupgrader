@@ -17,8 +17,14 @@ record P2Unit(String id, OsgiVersion version, String filter, boolean bundle, Lis
 	/** Version 0.0.0 has no limit, so it means each version. */
 	static final VersionRange EACH = VersionRange.parse("0.0.0");
 
-	private static final String UNIT = "org.eclipse.equinox.p2.iu";
-	private static final String PACKAGE = "java.package";
+	// the namespaces of what a unit provides
+	static final String UNIT = "org.eclipse.equinox.p2.iu";
+	static final String BUNDLE = "osgi.bundle";
+	static final String PACKAGE = "java.package";
+
+	/** The namespace of a requirement that the check cannot read. Its name is a text for a person. No unit provides it. */
+	static final String NOT_KNOWN = "not known";
+
 	private static final Set<String> JDK_PACKAGES = ModuleLayer.boot().modules().stream()
 			.flatMap(m -> m.getPackages().stream()).collect(Collectors.toSet());
 
@@ -37,9 +43,10 @@ record P2Unit(String id, OsgiVersion version, String filter, boolean bundle, Lis
 				&& c.name().equals("source"));
 	}
 
-	Set<String> packages() {
-		return provides.stream().filter(c -> c.namespace().equals(PACKAGE)).map(Capability::name)
-				.collect(Collectors.toSet());
+	/** The same unit, but it can be there without what it needs. */
+	P2Unit withOptionalRequirements() {
+		return new P2Unit(id, version, filter, bundle, provides,
+				requires.stream().map(r -> new Requirement(r.namespace, r.name, r.range, true)).toList());
 	}
 
 	/** What a unit has for other units. */
@@ -54,17 +61,19 @@ record P2Unit(String id, OsgiVersion version, String filter, boolean bundle, Lis
 		}
 
 		/**
-		 * False for what comes from the Java runtime, and for conditions such as the execution environment. The search for
-		 * missing APIs reports the packages that only Java 8 has.
+		 * False for what comes from the Java runtime, for example the execution environment. The search for missing APIs reports
+		 * the packages that only Java 8 has.
 		 */
 		boolean needsABundle() {
 			return isPackage() ? !JDK_PACKAGES.contains(name) && !JavaApis.isGonePackage(name)
-					: (namespace.equals(UNIT) || namespace.equals("osgi.bundle")) && !name.startsWith("a.jre");
+					: !namespace.equals("osgi.ee") && !name.startsWith("a.jre");
 		}
 
 		@Override
 		public String toString() {
-			return name + (range.equals(EACH) ? "" : " " + range);
+			String kind = isPackage() ? "the package " : Set.of(UNIT, BUNDLE, NOT_KNOWN).contains(namespace) ? ""
+					: "the capability " + namespace + " ";
+			return (kind + name + (range.equals(EACH) ? "" : " " + range)).trim();
 		}
 	}
 

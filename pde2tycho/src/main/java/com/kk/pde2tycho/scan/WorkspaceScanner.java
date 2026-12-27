@@ -135,8 +135,8 @@ public final class WorkspaceScanner {
 		return new WorkspaceContents(new Inventory(workspace == null ? null : workspace.toString(), groupId,
 				"1.0.0-SNAPSHOT", TYCHO_VERSION, DEFAULT_ENVIRONMENTS, projects, target, launches, warnings),
 				List.copyOf(locations.values()), workspaceFolders,
-				executionEnvironments(projects, locations), targetBundles.found, targetBundles.selected,
-				text -> TargetReader.substitute(text, variables), startFiles, log.unread);
+				executionEnvironments(projects, locations), targetBundles.folders, targetBundles.found, targetBundles.selected,
+				targetBundles.implicit, text -> TargetReader.substitute(text, variables), startFiles, log.unread);
 	}
 
 	// ---- projects ------------------------------------------------------------
@@ -276,6 +276,8 @@ public final class WorkspaceScanner {
 	/** The bundles in the folders of target files. */
 	private static final class TargetBundles {
 
+		final List<Path> folders = new ArrayList<>();
+		final List<String> implicit = new ArrayList<>();
 		final List<TargetBundle> found = new ArrayList<>();
 		Predicate<TargetBundle> selected = bundle -> true;
 	}
@@ -293,7 +295,7 @@ public final class WorkspaceScanner {
 				return new Target(null, List.of(), List.of(), List.of());
 			}
 			TargetReader.Content content = TargetReader.read(file, variables, log);
-			Target target = readTarget(file, content, bundles.found, log);
+			Target target = readTarget(file, content, bundles, log);
 			bundles.selected = content::selects;
 			bundles.found.removeIf(bundle -> !content.selects(bundle));
 			return target;
@@ -313,7 +315,7 @@ public final class WorkspaceScanner {
 		List<Target> targets = new ArrayList<>();
 		for (Path file : files) {
 			try {
-				targets.add(readTarget(file, TargetReader.read(file, variables, log), bundles.found, log));
+				targets.add(readTarget(file, TargetReader.read(file, variables, log), bundles, log));
 			} catch (IOException | RuntimeException e) {
 				log.unread(Unread.Kind.TARGET_PLATFORM, "Cannot read the target file " + file + " (" + ScanLog.reason(e) + ")");
 			}
@@ -334,21 +336,23 @@ public final class WorkspaceScanner {
 					return;
 				}
 			}
-			log.unread(Unread.Kind.TARGET_PLATFORM, "The workspace uses the target file " + active
+			log.unread(Unread.Kind.WORKSPACE_TARGET_PLATFORM, "The workspace uses the target file " + active
 					+ ", which is not read, because the Maven build does not use it");
 		} catch (IOException | RuntimeException e) {
-			log.unread(Unread.Kind.TARGET_PLATFORM,
+			log.unread(Unread.Kind.WORKSPACE_TARGET_PLATFORM,
 					"Cannot find the active target file of the workspace (" + ScanLog.reason(e) + ")");
 		}
 	}
 
-	private Target readTarget(Path file, TargetReader.Content content, List<TargetBundle> bundles, ScanLog log) {
+	private Target readTarget(Path file, TargetReader.Content content, TargetBundles bundles, ScanLog log) {
+		bundles.folders.addAll(content.folders());
+		bundles.implicit.addAll(content.implicit());
 		for (Path unpacked : content.unpacked()) {
 			try {
 				Map<String, String> headers = Manifests.ofBundle(unpacked);
 				String bsn = Manifests.clause(headers.get("Bundle-SymbolicName"));
 				if (bsn != null) {
-					bundles.add(new TargetBundle(unpacked, bsn, headers.getOrDefault("Bundle-Version", "0.0.0")));
+					bundles.found.add(new TargetBundle(unpacked, bsn, headers.getOrDefault("Bundle-Version", "0.0.0")));
 				}
 			} catch (IOException e) {
 				log.unread(Unread.Kind.TARGET_PLATFORM, "Target bundle skipped: " + e.getMessage());
@@ -380,7 +384,7 @@ public final class WorkspaceScanner {
 				log.warnings.add("Target jar " + jar + " has no Bundle-SymbolicName (PDE ignores it too); skipped");
 				continue;
 			}
-			bundles.add(new TargetBundle(jar, info.bsn(), info.version()));
+			bundles.found.add(new TargetBundle(jar, info.bsn(), info.version()));
 			Optional<String> gav = Optional.empty();
 			String reason = "offline";
 			if (active != ArtifactResolver.OFFLINE) {

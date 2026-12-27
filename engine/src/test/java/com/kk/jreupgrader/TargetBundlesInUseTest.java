@@ -119,9 +119,6 @@ class TargetBundlesInUseTest extends ClassesFixture {
 		// Without the attribute, Eclipse uses the value true.
 		assertNotKnown(CheckTest.ECLIPSE, "", "it selects all bundles");
 		assertNotKnown(CheckTest.ECLIPSE, attribute("default", true), "it selects all bundles");
-		String required = "it lets Eclipse add the required bundles at the start";
-		assertNotKnown(CheckTest.ECLIPSE, selected + attribute("automaticIncludeRequirements", true), required);
-		assertNotKnown(CheckTest.OSGI, attribute("automaticIncludeRequirements", true), required);
 		assertNotKnown(CheckTest.ECLIPSE, selected + attribute("useCustomFeatures", true), "it selects features and not bundles");
 		assertNotKnown(CheckTest.ECLIPSE, selected + attribute("useDefaultConfig", false), "it has its own `config.ini` file");
 
@@ -145,7 +142,7 @@ class TargetBundlesInUseTest extends ClassesFixture {
 		TestWorkspace.write(app.resolve("b.launch"), launch(CheckTest.OSGI, ""));
 		TestWorkspace.write(app.resolve("c.launch"), launch("org.eclipse.jdt.launching.localJavaApplication", ""));
 
-		assertAllInUse("`" + app.resolve("a.product") + "` contains, because the check does not read the bundles of a product file yet.",
+		assertAllInUse("`" + app.resolve("a.product") + "` contains, because it has no list of bundles.",
 				"`" + app.resolve("b.launch") + "` contains, because it has no list of bundles.",
 				"`" + app.resolve("c.launch") + "` contains, because it has no list of bundles.");
 	}
@@ -486,7 +483,8 @@ class TargetBundlesInUseTest extends ClassesFixture {
 	void theSectionIsAlsoThereWithoutAProblem() throws IOException {
 		launchWith("org.eclipse.osgi");
 		check();
-		assertHas(text(), "\n## Problems in target bundles that are not in use (0)\n\nNone. Target bundles in use: 1. Not in use: 0.\n");
+		assertHas(text(), "\n## Problems in target bundles that are not in use (0)\n\nNone. Target bundles in use: 1. Not in use: 0. "
+				+ "The check calculates which target bundles are in use. The baseline of the upgrade can find more of them.\n");
 		assertHas(text(), "\n- Target bundles that the application installs while it runs, or that");
 	}
 

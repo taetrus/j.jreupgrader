@@ -191,11 +191,42 @@ The check reads the list of bundles in each launch configuration, also in the fo
 - `org.eclipse.equinox.launcher` and `org.eclipse.osgi` are always in use, also if the list does not have them. Eclipse can add more bundles to an Eclipse Application launch from an old version of Eclipse. The check treats all of them as in use: `org.eclipse.equinox.app`, `org.eclipse.equinox.common`, `org.eclipse.equinox.preferences`, `org.eclipse.equinox.registry`, `org.eclipse.core.jobs` and `org.eclipse.core.contenttype`.
 - A launch group contains what its launch configurations contain. The check reads them as ways to start.
 
+A product file names only some of the bundles of a product. Tycho adds the bundles that these bundles need, so the check calculates them:
+
+- The type of the product decides if the check reads its plug-ins, its features or both. A feature can be a project of the application, or come from a folder, a p2 site or a Maven artifact in the target platform. The check also reads the features and bundles that a feature includes or needs.
+- A bundle needs the packages, bundles and capabilities that its manifest names. A fragment needs its host. An optional requirement counts only if the manifest has the directive `x-installation:=greedy`.
+- If several target bundles can give what a bundle needs, all of them are in use. The check does not know which of them Tycho takes. The result can thus have more bundles than the product.
+- If a product names a version that the target platform does not have, each version of the bundle is in use.
+- `org.eclipse.osgi`, `org.eclipse.equinox.launcher` with its fragments, and the bundles that have a start level in the product file are also in use. It is the same for the bundles that a `p2.inf` file of the product, a feature or a bundle names.
+- The check uses the same rules for the product file of a PDE application.
+
+A launch configuration can let Eclipse add the required bundles at the start. The check then uses the same calculation, with these differences:
+
+- Eclipse adds each project to the launch configuration. The check does not count a project if the launch configuration excludes it, or if `automaticAdd` is `false`.
+- Optional requirements count, if the launch configuration does not exclude them.
+- The fragments of a bundle in use are also in use.
+- The bundle of the product or application that the launch configuration starts is in use. It is the same for the implicit dependencies in the target platform file.
+- Eclipse also starts if a target bundle needs something that is not there, so this is not a reason for a finding. If a project needs it, this is a reason, because another developer can have it.
+- Eclipse does not read `p2.inf` files.
+
+The baseline of the upgrade can find more bundles in use. The report says this too.
+
 In these cases, the check does not know which target bundles are in use. All target bundles are then in use, and the finding `bundles-in-use-not-known` gives the reason:
 
-- The application has a product file. This version does not read the bundles of a product file.
+- The check does not find a plug-in or a feature that a product names, or something that they need. If a bundle has only a start level, or only a `p2.inf` file names it, this is not a reason.
+- A bundle of the product is not on this computer. The check then does not know what this bundle needs.
+- A bundle of the product is a jar without a manifest of a bundle, and the target file has its own instructions for the jar.
+- A `p2.inf` file has an expression (`matchExp`), or the check cannot read the file.
+- A product has its own `config.ini` file, and this file can have a list of bundles. It is the same if the check does not find the file.
+- The application has a product file, but the check does not know all bundles of the target platform. For example, a location is not read, a Maven artifact is missing, or the build can take each bundle of a p2 site.
+- A product includes a Java runtime.
+- A launch configuration lets Eclipse add the required bundles, and one of these conditions is true:
+  - One of these bundles is not on this computer.
+  - The check does not find a project that the launch configuration names, or something that a project needs.
+  - The check does not find the product or application that the launch configuration starts, and a target bundle is not on this computer.
+  - One of these bundles is a jar without a manifest of a bundle, and optional requirements count.
+  - The check does not know all bundles of the target platform.
 - A launch configuration selects all bundles, or it selects features.
-- A launch configuration lets Eclipse add the required bundles at the start.
 - A launch configuration has its own `config.ini` file, or it has no list of bundles.
 - The arguments of a launch configuration can replace its list. These are `-configuration` and `-Dosgi.bundles`.
 - A launch group starts a launch configuration that is not one of the ways to start in the report, for example a JUnit test.
@@ -340,7 +371,8 @@ This version has these limits:
 - It does not read the filters in the target platform configuration of Tycho. It adds a finding.
 - It does not read the mirrors in the Maven settings. If Maven uses a mirror for a p2 site, the check can fail to find the metadata of the site. The report then says so.
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It also does not read a target platform file that another one refers to. It adds a finding for each of these.
-- It does not read which bundles a product file, a `config.ini` file or a feature contains. If the application starts with one of them, all target bundles are in use.
+- It does not read the list of bundles in a `config.ini` file, or the features that a launch configuration selects. If the application starts with one of them, all target bundles are in use.
+- It does not compare the versions of capabilities, or the conditions in a `p2.inf` file. More bundles can thus be in use than in the product.
 - It does not know the target bundles that the application installs while it runs, or that only a file contains that is not in the list of ways to start. Examples are a script with its own `config.ini` file, and a launch configuration of another type. The report can say that these bundles are not in use.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
 - It searches for JVM options only in the files of the table above. It does not search other files that can have them, for example `pom.xml`, `.mvn/jvm.config` and `Info.plist`.
@@ -417,7 +449,9 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - The list of JVM options: tested on macOS with JDK 1.8.0_514 (x86_64) and JDK 21.0.13.1 (arm64 and x86_64), and on Windows with JDK 21.0.13. The test `JvmOptionListIT` failed on one computer with Windows 10 and JDK 21.0.2. In the test, Java did not start with 7 options that only give a warning on macOS, also with JDK 21.0.2. One of them, `-XX:+PrintGC`, was then started alone on the same computer, and Java gave only the warning. So the list is correct for this option. The cause of the failure in the test is not known. Java 8 on Windows is not tested. For the options that Java 21 on macOS does not know, we searched its JVM library for Windows. The library does not have their names.
 - JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
 - The start files that git tracks: tested on macOS with git 2.56.1. The tests have names with spaces and with characters outside ASCII, and a repository inside another one. They also have a computer without git, and a repository that git refuses. On a copy of a real application, we added a runtime folder and an install folder with start files. Before this rule, the report had 3 blockers from these copies. Now it has none. Windows is not tested yet for this rule.
-- The target bundles in use: the rules for launch configurations come from the source code of PDE 3.10.0 and 3.13.700. We did not compare them with a running Eclipse. On macOS, a separate script read 48 real launch configurations and applied the same rules. For each one, its result was the same as in the report. 7 have a list of bundles that the check can use, and 3 of these are in the old format. For 9 others, the check does not know the bundles, and the reason was the same too. 32 are not a way to start, for example JUnit tests. That the arguments replace the list was tested with Equinox 3.24.200. We also used one of the lists with the 2,104 bundles of an Eclipse installation as the target platform. 13 bundles were in use. Windows is not tested yet for this rule.
+- The target bundles in use: the rules for launch configurations come from the source code of PDE 3.10.0 and 3.13.700. We compared only two launch configurations with a running Eclipse. On macOS, a separate script read 48 real launch configurations and applied the same rules. For each one, its result was the same as in the report. 7 have a list of bundles that the check can use, and 3 of these are in the old format. For 9 others, the check did not know the bundles, and the reason was the same too. This comparison is older than the calculation of the bundles that Eclipse adds, and 5 of the 9 let Eclipse add them. 32 are not a way to start, for example JUnit tests. That the arguments replace the list was tested with Equinox 3.24.200. We also used one of the lists with the 2,104 bundles of an Eclipse installation as the target platform. 13 bundles were in use. Windows is not tested yet for this rule.
+- The target bundles of a product: the rules come from the source code of p2 (`org.eclipse.equinox.p2.publisher.eclipse` 1.6.400) and Tycho 4.0.13. On macOS, we built 11 products and compared their `plugins` folders with the result of the check. 10 came from a real application with Tycho 5.0.4. 5 of these had only a few plug-ins or one feature, so Tycho added most of their bundles. One came from an application with Tycho 4.0.13. No bundle was missing in the result. The result had 1 to 9 more bundles in the 10 products, and none in the other one. Ticket 14 has the numbers. We also built 6 small products with `config.ini` and `p2.inf` files, and no bundle was missing. A product with features from a p2 site is tested only with a small application. A product that Eclipse exported is not tested. Windows is not tested yet for this rule.
+- The bundles that Eclipse adds at the start: compared with the `config.ini` files that Eclipse wrote for two real launch configurations. No bundle was missing in the result. For the second one, the target platform was an Eclipse installation with 2,104 bundles. Eclipse started 11 of them, and 18 were in use.
 - The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
 - The list of launcher scripts: tested on macOS with 129 real scripts, for example from Gradle, Ant, Kotlin and the Maven Wrapper. The check did not search 3 of them, because they start a different program. The result was never `yes`. Each script that starts Equinox has the name of the jar in a variable, so the result is `unknown`. We also added a command that starts Equinox to the end of a copy of each script. The check gave the result `yes` for this command in each of the 126 scripts that it searched. We did not start the scripts. Windows is not tested yet for this list.
 - The summary: tests put private markers in a PDE application and in a Tycho application. The markers were in names, versions, option values, settings and damaged files. No marker was in the summary. For a real Eclipse installation with 2,104 bundles, the summary had 104 lines.

@@ -151,7 +151,8 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 						+ " numbers above do not include these problems. The section \"What the check cannot find\" says when this"
 						+ " can be wrong.")
 				.append(" Target bundles in use: ").append(targetBundles.size()).append(". Not in use: ").append(notInUse.size())
-				.append(".\n").append(others.isEmpty() ? "" : "\n");
+				.append(". The check calculates which target bundles are in use. The baseline of the upgrade can find more of them.\n")
+				.append(others.isEmpty() ? "" : "\n");
 		list(out, others);
 		out.append("\n## Bundles (").append(bundles.size()).append(")\n\n");
 		table(out, List.of("Bundle", "Version", "Execution environment"), bundles.stream()

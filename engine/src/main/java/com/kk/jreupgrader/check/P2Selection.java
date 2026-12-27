@@ -15,8 +15,8 @@ import com.kk.jreupgrader.check.P2Unit.Capability;
 import com.kk.jreupgrader.check.P2Unit.Requirement;
 
 /**
- * Chooses the units that a target platform gets: the requested ones, and all that those need. p2 finds the best solution
- * for all requirements together. This takes the highest version for each requirement, so a version can be different.
+ * Chooses the requested units, and all that those need. p2 finds the best solution for all requirements together. This can
+ * take the highest version for each requirement, so a version can be different. It can also take each unit that p2 can choose.
  */
 final class P2Selection {
 
@@ -26,6 +26,7 @@ final class P2Selection {
 	private static final Comparator<Provider> HIGHEST = Comparator.comparing(Provider::version, OsgiVersion.WITH_QUALIFIER)
 			.thenComparing(p -> p.unit.version(), OsgiVersion.WITH_QUALIFIER);
 
+	private final boolean each;
 	private final Map<String, List<Provider>> providers = new HashMap<>();
 	private final Set<P2Unit> chosen = new LinkedHashSet<>();
 
@@ -37,7 +38,9 @@ final class P2Selection {
 	private final Deque<Requirement> ranges = new ArrayDeque<>();
 	private final Deque<Requirement> packages = new ArrayDeque<>();
 
-	P2Selection(Collection<P2Unit> available) {
+	/** @param each true to take each unit that fulfils a requirement, and not only the highest version */
+	P2Selection(Collection<P2Unit> available, boolean each) {
+		this.each = each;
 		for (P2Unit unit : available) {
 			if (P2Unit.isForOtherSystem(unit.filter())) {
 				continue;
@@ -59,7 +62,9 @@ final class P2Selection {
 			List<Provider> found = providers.getOrDefault(next.namespace() + " " + next.name(), List.of()).stream()
 					.filter(p -> next.range().includes(p.version)).toList();
 			if (found.isEmpty() && next.needsABundle() && !next.optional()) {
-				missing.add((next.isPackage() ? "the package " : "") + next);
+				missing.add(next.toString());
+			} else if (each) {
+				found.forEach(p -> add(p.unit));
 			} else if (found.stream().noneMatch(p -> chosen.contains(p.unit))) {
 				found.stream().max(HIGHEST).ifPresent(p -> add(p.unit));
 			}
