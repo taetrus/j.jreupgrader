@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,25 +92,31 @@ abstract class CheckFixture {
 		}
 	}
 
-	/** Runs git in a folder. */
-	static void git(Path folder, String... args) throws IOException {
-		List<String> command = new ArrayList<>(List.of("git", "-C", folder.toString()));
-		command.addAll(List.of(args));
+	/**
+	 * Runs a program and expects success. The program does not get the input of this process: Maven uses that input to send a
+	 * signal each 10 seconds, and on Windows the program can wait for the next one.
+	 */
+	static void execute(List<String> command) throws IOException {
 		try {
-			assertEquals(0, new ProcessBuilder(command).inheritIO().start().waitFor(), command.toString());
+			assertEquals(0, new ProcessBuilder(command).redirectOutput(Redirect.INHERIT).redirectError(Redirect.INHERIT).start()
+					.waitFor(), command.toString());
 		} catch (InterruptedException e) {
 			throw new IOException(e);
 		}
 	}
 
-	/**
-	 * Makes a git repository that tracks these files and folders. The settings of the computer can turn on the file monitor of
-	 * git, which starts a service for each repository. The tests do not need it.
-	 */
+	/** Runs git in a folder. */
+	static void git(Path folder, String... args) throws IOException {
+		List<String> command = new ArrayList<>(List.of("git", "-C", folder.toString()));
+		command.addAll(List.of(args));
+		execute(command);
+	}
+
+	/** Makes a git repository that tracks these files and folders. */
 	static void repository(Path folder, String... tracked) throws IOException {
-		git(folder, "-c", "core.fsmonitor=false", "init", "-q");
+		git(folder, "init", "-q");
 		for (String path : tracked) {
-			git(folder, "-c", "core.fsmonitor=false", "add", path);
+			git(folder, "add", path);
 		}
 	}
 

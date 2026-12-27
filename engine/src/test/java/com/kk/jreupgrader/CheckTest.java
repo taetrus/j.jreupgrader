@@ -319,7 +319,7 @@ class CheckTest extends CheckFixture {
 
 	/** Makes a Windows drive from a folder, or removes it. */
 	private static void subst(String drive, String folder) throws Exception {
-		assertEquals(0, new ProcessBuilder("cmd", "/c", "subst", drive, folder).inheritIO().start().waitFor());
+		execute(List.of("cmd", "/c", "subst", drive, folder));
 	}
 
 	/** On other systems, the root of a zip file system takes the place of the drive. */
