@@ -112,6 +112,9 @@ final class Summary {
 				+ (report.targetBundles().size() - known) + ")");
 		line("Projects that are not bundles: " + report.otherProjects().size());
 		line("Ways to start: " + report.waysToStart().size());
+		int scripts = report.launcherScripts().size();
+		line("Launcher scripts: " + scripts + (scripts == 0 ? ""
+				: " (exactly one java command that starts Equinox: " + report.scriptsWithOneStart() + ")"));
 	}
 
 	private void findings(Severity severity, List<Finding> findings) {

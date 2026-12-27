@@ -309,6 +309,21 @@ class SummaryTest extends ClassesFixture {
 		assertHas(summary(), "\n  source-encoding-not-set: 1 finding, 1 project\n");
 	}
 
+	/** The number shows how many scripts the developer must change. */
+	@Test
+	void theLauncherScriptsAreCounted() throws IOException {
+		check();
+		assertHas(summary(), "\nWays to start: 0\nLauncher scripts: 0\n");
+
+		Path app = project("com.x.app", OLD, List.of(), CLEAN);
+		TestWorkspace.write(app.resolve("zqrunqz.sh"), "java -version\njava -jar org.eclipse.osgi.jar\n");
+		TestWorkspace.write(app.resolve("zqrunqz.bat"), "java -jar %ZQJARQZ%\n");
+		TestWorkspace.write(app.resolve("other.sh"), "./zqappqz\n");
+		check();
+		assertHas(summary(), "\nWays to start: 0\nLauncher scripts: 3 (exactly one java command that starts Equinox: 1)\n");
+		assertEquals(List.of(), Markers.linesWithMarkers(summary()));
+	}
+
 	/** The number shows that a blocker can come from a copy, or that a new file is not in git yet. */
 	@Test
 	void theFoldersWithStartFilesOutsideGitAreCounted() throws IOException {

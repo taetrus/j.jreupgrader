@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.kk.jreupgrader.check.LauncherScript.Answer;
 import com.kk.pde2tycho.json.Json;
 import com.kk.pde2tycho.model.Kind;
 import com.kk.pde2tycho.model.Project;
@@ -24,7 +25,7 @@ import com.kk.pde2tycho.scan.TargetBundle;
  */
 public record ReadinessReport(ApplicationSource source, List<Path> projectFolders, List<String> equinoxVersions,
 		List<Bundle> bundles, List<TargetBundle> targetBundles, List<Project> otherProjects, List<WayToStart> waysToStart,
-		List<Finding> findings) {
+		List<LauncherScript> launcherScripts, List<Finding> findings) {
 
 	/** The name of the file with the summary, which the full report names. */
 	public static final String SUMMARY_FILE = "summary-to-share.txt";
@@ -38,8 +39,7 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 					+ " production computer. They can have JVM options that stop Java 21 from starting, so look at them too. For a"
 					+ " Tycho application, the projects are the Maven modules.",
 			"JVM options in other files, for example `pom.xml`, `.mvn/jvm.config`, `Info.plist` and `.vbs`, and in the environment"
-					+ " variables of a computer.",
-			"The list of ways to start does not have start scripts. The check searches them only for JVM options.");
+					+ " variables of a computer.");
 
 	private static final List<String> CANNOT_FIND = List.of("Classes that the code loads by name, for example with `Class.forName`.",
 			"Access to JDK internals through reflection, for example `setAccessible`. Java 21 refuses most of it.",
@@ -73,6 +73,10 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 					+ " `-XX:+IgnoreUnrecognizedVMOptions`, and Java 21 can refuse them.",
 			"JVM options that a script puts together from parts, or that a program adds when it starts Java. Also options in UTF-16"
 					+ " text without a byte order mark.",
+			"`java` commands that the check does not see in a script, for example if the script puts the command together from"
+					+ " parts.",
+			"Equinox in a jar with a different name, if a script starts this jar. The check decides only from the names of the jars"
+					+ " and of the main class if a `java` command starts Equinox.",
 			"Problems in source files that changed after the last build. The check reads the compiled classes.",
 			"Other problems in code that is not Java, for example in scripts and native libraries.");
 
@@ -90,6 +94,10 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 
 	public long count(Severity severity) {
 		return findings.stream().filter(f -> f.severity() == severity).count();
+	}
+
+	long scriptsWithOneStart() {
+		return launcherScripts.stream().filter(s -> s.exactlyOneStartsEquinox() == Answer.YES).count();
 	}
 
 	/** The part that the developer can share. All other forms of the report are private. */
@@ -137,6 +145,15 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		out.append("\n## Ways to start (").append(waysToStart.size()).append(")\n\n");
 		table(out, List.of("Name", "Type", "File"),
 				waysToStart.stream().map(w -> List.of(w.name(), w.type(), code(w.file()))).toList());
+		out.append("\n## Launcher scripts (").append(launcherScripts.size()).append(")\n\n");
+		if (!launcherScripts.isEmpty()) {
+			out.append("In ").append(scriptsWithOneStart()).append(" of ").append(launcherScripts.size())
+					.append(" scripts, exactly one `java` command starts Equinox. The upgrader will add JVM options only to such a"
+							+ " script. Look at the other scripts yourself. A script without a `java` command can start the launcher"
+							+ " of the product.\n\n");
+		}
+		table(out, List.of("Script", "Exactly one starts Equinox", "`java` commands"), launcherScripts.stream()
+				.map(s -> List.of(code(s.file()), s.exactlyOneStartsEquinox().text, javaCommands(s))).toList());
 		out.append("\n## Projects that are not bundles (").append(otherProjects.size()).append(")\n\n");
 		table(out, List.of("Project", "Type", "Folder"),
 				otherProjects.stream().map(p -> List.of(p.name(), type(p), code(p.path()))).toList());
@@ -161,6 +178,10 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 				"executionEnvironments", b.executionEnvironments(), "path", b.path())).toList());
 		root.put("waysToStart", waysToStart.stream()
 				.map(w -> object("name", w.name(), "type", w.type(), "file", w.file())).toList());
+		root.put("launcherScripts", launcherScripts.stream()
+				.map(s -> object("file", s.file(), "exactlyOneStartsEquinox", s.exactlyOneStartsEquinox().id, "javaCommands",
+						s.javaCommands() == null ? null : s.javaCommands().stream()
+								.map(c -> object("line", c.line(), "startsEquinox", c.startsEquinox().id)).toList())).toList());
 		root.put("otherProjects", otherProjects.stream()
 				.map(p -> object("name", p.name(), "type", type(p), "path", p.path())).toList());
 		return Json.stringifyPretty(root);
@@ -171,6 +192,18 @@ public record ReadinessReport(ApplicationSource source, List<Path> projectFolder
 		int most = ALL_PLACES.contains(type) ? classes.size() : MOST_CLASSES;
 		String some = classes.stream().limit(most).map(ReadinessReport::code).collect(Collectors.joining(", "));
 		return classes.size() <= most ? some : some + " and " + (classes.size() - most) + " more";
+	}
+
+	private static String javaCommands(LauncherScript script) {
+		if (script.javaCommands() == null) {
+			return "not searched";
+		}
+		return script.javaCommands().isEmpty() ? "none" : script.javaCommands().stream()
+				.map(c -> "line " + c.line() + ": " + switch (c.startsEquinox()) {
+					case YES -> "starts Equinox";
+					case NO -> "does not start Equinox";
+					case UNKNOWN -> Answer.UNKNOWN.text;
+				}).collect(Collectors.joining(", "));
 	}
 
 	private static String type(Project project) {

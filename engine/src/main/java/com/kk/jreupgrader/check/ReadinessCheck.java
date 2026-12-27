@@ -100,11 +100,20 @@ public final class ReadinessCheck {
 		SourceCheck.run(projects, builds, findings);
 		List<StartFile> startFiles = startFiles(contents.startFiles(), real(modules), findings);
 		tracked.report(contents.projectFolders(), findings);
-		JvmOptionCheck.run(startFiles, findings);
+		List<LauncherScript> scripts = new ArrayList<>();
+		for (StartFile file : startFiles) {
+			StartFileText startFile = StartFileText.read(file, findings);
+			if (startFile.text != null) {
+				JvmOptionCheck.run(startFile, findings);
+			}
+			if (file.type().equals(StartFile.SCRIPT)) {
+				scripts.add(new LauncherScript(file.file().toString(), JavaCommandSearch.run(startFile)));
+			}
+		}
 		executionEnvironments(bundles, findings);
 		return new ReadinessReport(source, contents.projectFolders(), equinoxVersions, bundles, platform.bundles(),
 				projects.stream().filter(p -> !p.kind().isBundle()).toList(),
-				waysToStart(startFiles, findings), findings);
+				waysToStart(startFiles, findings), scripts, findings);
 	}
 
 	private static List<Bundle> bundles(List<Project> projects, WorkspaceContents contents) {

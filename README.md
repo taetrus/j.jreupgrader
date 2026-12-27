@@ -75,6 +75,7 @@ The full report has these parts:
 - The findings.
 - The bundles of the application, with their versions and the execution environments that they declare.
 - The ways to start the application: launch configurations, launch groups and product files.
+- The launcher scripts of the application, with the `java` commands in each one. See [Launcher scripts](#launcher-scripts).
 - The projects that are not bundles.
 
 A report without a blocker does not show that the application is ready for Java 21. The sections "Not checked yet" and "What the check cannot find" of the report list what is missing. In the JSON file, these lists are `notCheckedYet` and `cannotFind`.
@@ -131,7 +132,7 @@ A target bundle is a bundle of the target platform that the application does not
 
 The summary helps other people to see which problems an application has. The check makes it only from this information:
 
-- Counts, for example of bundles and findings.
+- Counts, for example of bundles, findings and launcher scripts.
 - The kind of application, and the versions of Tycho and Equinox.
 - The execution environments that Eclipse knows. The summary counts other ones as `other`.
 - The `id` of each kind of finding in the table above. The kind `other-launch` is not in the summary, because it does not show a problem with Java 21.
@@ -241,6 +242,36 @@ The finding `start-files-without-git` names the folders and gives the reason. Th
 
 The only git command that the check runs is `git ls-files`. In our tests, the check did not change the repository or its index. The check also turns off the setting `core.fsmonitor` for this command. With this setting, git can start a program.
 
+### Launcher scripts
+
+The report lists each script of the application, because the upgrade must also change the scripts that start Java. A script is not a way to start, because the check does not know what the script is for. [Start files](#start-files) describes which scripts belong to the application. The table in [JVM options](#jvm-options) has the names of these files.
+
+For each script, the list has the line of each `java` command, and one of these results:
+
+| `startsEquinox` in the JSON file | Meaning |
+|---|---|
+| `yes` | The command starts Equinox. It has the jar `org.eclipse.osgi` or `org.eclipse.equinox.launcher` after `-jar`, or the main class of one of them. |
+| `no` | The command has a different jar, or it starts no program, for example `java -version`. It can also have a different main class, if the names in the class path are known and none of them is similar to Equinox. |
+| `unknown` | The check cannot know this. For example, the name of the jar is only in a variable, or the script perhaps only shows the command to the user. |
+
+The list also says if exactly one `java` command in the script starts Equinox. In the JSON file, this is `exactlyOneStartsEquinox`. The upgrader will add JVM options only to a script with the result `yes`. The result is `unknown` if a command with the result `unknown` can change the answer.
+
+- A script without a `java` command is also in the list, because it can start the launcher of the product.
+- The check decides only from the names of the jars and of the main class. If the name of a different jar contains `osgi` or `equinox`, or is `startup.jar`, the result is `unknown`. For all other names, the result is `no`, also if the jar contains Equinox.
+- The check does not calculate the values of variables. If the script sets `JAR=plugins/org.eclipse.osgi.jar` and starts `java -jar "$JAR"`, the result is `unknown`.
+- The program can also be a variable, for example `"$JAVACMD"` or `%JAVA_EXE%`. If the name of the variable does not contain `java`, the command must have `-jar`, a class path or a main class of Equinox.
+- A command in a comment does not count. A command that continues on the next line is one command, and its line is the line with the program.
+- The check also finds a command in a part of the script that never runs.
+- The result is never `yes` in these places, because the check does not know if the script starts the command:
+  - the text of a variable, for example `CMD="java -jar app.jar"`
+  - a text in quotes with more than one line, or a here-document
+  - the arguments of a program that the check does not know, for example `setsid java -jar app.jar`
+  - the arguments of `Start-Process` in PowerShell
+- The check ignores the arguments of programs that only show or search text, for example `echo` and `grep`.
+- If the first line of a script names a different program, for example Python, the check does not search the script. It also does not search a script that it cannot read. The report then says "not searched", and `javaCommands` in the JSON file is `null`.
+
+The summary has only the number of scripts, and how many of them have exactly one `java` command that starts Equinox.
+
 ### JVM options
 
 Java 21 does not start if it gets an option that it refuses. The check searches for such options in these files:
@@ -278,7 +309,6 @@ This version has these limits:
 - It does not read the mirrors in the Maven settings. If Maven uses a mirror for a p2 site, the check can fail to find the metadata of the site. The report then says so.
 - It does not read target platform files in the format of Eclipse 3.4, or the features that a target platform file selects. It also does not read a target platform file that another one refers to. It adds a finding for each of these.
 - It does not list projects with a name that starts with a dot, because Eclipse and its plug-ins use such names for internal projects.
-- The list of ways to start does not have scripts.
 - It searches for JVM options only in the files of the table above. It does not search other files that can have them, for example `pom.xml`, `.mvn/jvm.config` and `Info.plist`.
 - It does not find an option that Java 21 refuses only because of its value, for example `-Xss` with a small size.
 - It does not find an option that Java 8 does not have, for example `--add-modules=java.se.ee`.
@@ -354,6 +384,7 @@ A folder is an Eclipse workspace, the root folder of a Tycho application, or it 
 - JVM options in an `.ini` file: tested with the launcher of an Eclipse installation on macOS and JDK 21.0.13.1. The launcher for Windows is not tested.
 - The start files that git tracks: tested on macOS with git 2.56.1. The tests have names with spaces and with characters outside ASCII, and a repository inside another one. They also have a computer without git, and a repository that git refuses. On a copy of a real application, we added a runtime folder and an install folder with start files. Before this rule, the report had 3 blockers from these copies. Now it has none. Windows is not tested yet for this rule.
 - The search for JVM options: tested on 879 real scripts, `.ini` files, launch configurations and product files. Ticket 06 has the result.
+- The list of launcher scripts: tested on macOS with 129 real scripts, for example from Gradle, Ant, Kotlin and the Maven Wrapper. The check did not search 3 of them, because they start a different program. The result was never `yes`. Each script that starts Equinox has the name of the jar in a variable, so the result is `unknown`. We also added a command that starts Equinox to the end of a copy of each script. The check gave the result `yes` for this command in each of the 126 scripts that it searched. We did not start the scripts. Windows is not tested yet for this list.
 - The summary: tests put private markers in a PDE application and in a Tycho application. The markers were in names, versions, option values, settings and damaged files. No marker was in the summary. For a real Eclipse installation with 2,104 bundles, the summary had 97 lines.
 - The list of public vendors: compared with the bundles in one local Maven repository and one Eclipse installation. Bundles of other vendors are only counted.
 - Tested with a local mirror and an empty Maven repository. All downloads used the mirror. The mirror had access to the public repository.

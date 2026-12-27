@@ -255,7 +255,7 @@ class JvmOptionCheckTest extends TychoFixture {
 
 		assertEquals(Map.of("-XX:MaxPermSize", List.of("a.sh:1")), options(REFUSED));
 		assertEquals(List.of("Start file " + app.resolve("install.sh")
-				+ " is not searched for JVM options: it is larger than 10 MB"), findings("unreadable-start-file", "needs-change"));
+				+ " is not searched: it is larger than 10 MB"), findings("unreadable-start-file", "needs-change"));
 	}
 
 	@Test
@@ -269,7 +269,7 @@ class JvmOptionCheckTest extends TychoFixture {
 		check();
 
 		assertEquals(Stream.of("closed", "closed.sh").map(name -> "Start file " + app.resolve(name)
-				+ " is not searched for JVM options: AccessDeniedException").toList(),
+				+ " is not searched: AccessDeniedException").toList(),
 				findings("unreadable-start-file", "needs-change"));
 	}
 

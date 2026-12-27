@@ -575,9 +575,11 @@ class CheckTest extends CheckFixture {
 		assertEquals(notChecked.size(), section.lines().filter(line -> line.startsWith("- ")).count());
 		notChecked.forEach(item -> assertHas(section, "\n- " + item + "\n"));
 		for (String topic : List.of("Start files that are not in a project of the application",
-				"JVM options in other files", "does not have start scripts")) {
+				"JVM options in other files")) {
 			assertHas(section, topic);
 		}
+		assertFalse(section.contains("does not have start scripts"), section);
+		assertHas(text(), "\n- `java` commands that the check does not see in a script");
 		assertHas(text(), "### Blocks the upgrade (0)\n\nNone found, but this version does not check everything."
 				+ " See \"Not checked yet\".\n");
 		assertHas(out.toString(), "This version does not check everything. See \"Not checked yet\" in the report.");
