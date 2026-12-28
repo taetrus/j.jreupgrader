@@ -40,9 +40,12 @@ class JvmOptionListIT extends CheckFixture {
 				.map(line -> line[1]).toList();
 	}
 
-	/** What Java 21 does with the options: "refused", "warning" or "accepted". */
+	/**
+	 * What Java 21 does with the options: "refused", "warning" or "accepted". Many starts run at the same time. Without the
+	 * small heap, each one reserves a part of the memory of the computer, and Windows then stops some of them.
+	 */
 	private String start(String options) throws Exception {
-		List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+		List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx64m"));
 		command.addAll(List.of(options.split(" ")));
 		command.add("-version");
 		Process process = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true).start();
@@ -100,7 +103,7 @@ class JvmOptionListIT extends CheckFixture {
 
 	@Test
 	void java21DoesWhatTheReportSaysForEachOption() throws Exception {
-		assertEquals("accepted", start("-Xmx64m"));
+		assertEquals("accepted", start("-Xms8m"));
 		List<String> options = options("refused", "unknown", "diagnostic", "experimental", "warning");
 		assertTrue(options.size() > 600, options.size() + " options");
 		assertReportIsCorrect(options);
