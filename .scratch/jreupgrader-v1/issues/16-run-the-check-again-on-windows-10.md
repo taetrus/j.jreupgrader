@@ -8,6 +8,8 @@
 
 **Spec:** build order step 4
 
+**Do all steps again.** The run on 2026-12-28 found an error in the check, so its numbers for the target bundles in use have no value. If a Maven location has several versions of an artifact, the check read only the first one. This is corrected. The finding `bundles-in-use-not-known` must now be gone. If it is still there, its reason is the most important part of the result.
+
 This ticket is a run, not a code change. You write only into the folder `<OUT>`. The application and this repository stay as they are. If the tool has an error, record it in the result.
 
 ## Ask the developer first
@@ -60,9 +62,9 @@ Run all commands in the root folder of this repository.
   java -cp engine/target/jreupgrader.jar .scratch/jreupgrader-v1/CompareProduct.java "<OUT>/readiness-report.json" "<PRODUCT>/plugins"
   ```
 
-  The second line must have the number 0. Each bundle in this line is an error of the check: the product contains it, but the report says that it is not in use. The third line must have only bundles of the application. Ask the developer about each other name in it.
+  The second and the fourth line must have the number 0. Each bundle in the second line is an error of the check: the product contains it, but the report says that it is not in use. Ask the developer about each name in the fourth line.
 
-  Done when: you have the three numbers, and an explanation for each name that must not be there.
+  Done when: you have the four numbers, and an explanation for each name in the second and the fourth line.
 
 - [ ] **5. Answer the questions.** Use the table under "Questions". Compare each answer with the first run, which was the same application on 2026-12-25. If the report does not have a finding, the answer is "none".
 
@@ -74,7 +76,7 @@ Run all commands in the root folder of this repository.
   mvn -B verify
   ```
 
-  The output has three groups of tests. The last line `Tests run:` of each group must have these numbers: 111 for the module `pde2tycho`, 327 for the module `engine`, and 11 for the tests with the name `*IT`. In GitHub Actions, 4 of the 327 were skipped. This computer can skip more, because Windows can refuse symbolic links to a normal user. `JvmOptionListIT` failed here in the first run. If it fails again, record the options and the output of Java from its message, because the cause is not known. Each test of the engine has a limit of 30 seconds. If a test shows `timed out after 30 seconds`, record its name. This computer is then possibly too slow for the limit.
+  The output has three groups of tests. The last line `Tests run:` of each group must have these numbers: 111 for the module `pde2tycho`, 328 for the module `engine`, and 11 for the tests with the name `*IT`. On this computer, 8 of the tests of the engine were skipped before. `JvmOptionListIT` failed here in both runs, because its many starts of Java needed too much memory. It now needs less. If it fails again, record how many options failed, and the different messages of Java one time each. Each test of the engine has a limit of 30 seconds. If a test shows `timed out after 30 seconds`, record its name. This computer is then possibly too slow for the limit.
 
   Done when: you have the numbers of run, failed and skipped tests, and the name and message of each test that failed.
 
@@ -97,9 +99,9 @@ Run all commands in the root folder of this repository.
 
 ## Questions
 
-| Question | Where | First run (ticket 09) |
+| Question | Where | Run on 2026-12-25 (ticket 09) |
 |---|---|---|
-| How many target bundles are in use, and how many are not? | Summary, `Target bundles in use` | not known, 547 in total |
+| How many target bundles are in use, and how many are not? | Summary, `Target bundles in use` | not known, 547 in total, also on 2026-12-28 |
 | How many target bundles in use miss an API? For how many is the extension bundle sufficient, and for how many not? | Summary, "Missing APIs and the extension bundle" | not known |
 | Which APIs does the extension bundle not give back? | The list in the same section | not known |
 | How many findings block the upgrade, need a change, or are for information? | Summary, the titles of the three sections | 73, 170, 76 |
@@ -133,7 +135,8 @@ Target platform (folders of jars, Maven locations or both):
 ## Comparison with the product
 In the product and in use:
 In the product, but not in use in the report:
-In the product, but not a target bundle in the report:
+In the product, and a bundle of the application:
+In the product, but not in the report:
 Explanations:
 
 ## Answers
@@ -152,4 +155,5 @@ Explanations:
 ## Comments
 
 - On 2026-12-27, an agent with a small model followed steps 1 to 7 on macOS with a small application. The ticket now has corrections for the problems that it found. The commands are not tested on Windows 10 in this form.
-- `CompareProduct.java` was tested with six products of two applications: no bundle was wrongly not in use. In a copy of a report with one incorrect entry, it found this entry.
+- `CompareProduct.java` was tested with six products of two applications: no bundle was wrongly not in use. In a copy of a report with one incorrect entry, it found this entry. After the run on 2026-12-28, it also accepts other forms of the same version, for example 3.9 and 3.9.0.
+- The result of the run on 2026-12-28 is a comment on issue 16.

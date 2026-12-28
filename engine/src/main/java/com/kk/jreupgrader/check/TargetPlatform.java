@@ -269,11 +269,13 @@ final class TargetPlatform {
 			default -> oldScope.isEmpty() ? 0 : ALL;
 		};
 		String scopes = location.getAttribute("includeDependencyScopes") + "," + oldScope;
-		addArtifacts(dependencies, depth, Set.of(scopes.split("[,\\s]+")), switch (location.getAttribute("missingManifest")) {
+		PlainJar plain = switch (location.getAttribute("missingManifest")) {
 			case "generate" -> wrap(location);
 			case "ignore" -> PlainJar.IGNORE;
 			default -> PlainJar.REPORT;
-		});
+		};
+		// Eclipse and Tycho resolve each artifact alone, so a location can have several versions of the same one.
+		dependencies.forEach(d -> addArtifacts(List.of(d), depth, Set.of(scopes.split("[,\\s]+")), plain));
 	}
 
 	/** The target file can have instructions in the form of a properties file. m2e then does not use its default ones. */
@@ -292,7 +294,7 @@ final class TargetPlatform {
 				}).orElse(PlainJar.WRAP);
 	}
 
-	/** Adds Maven artifacts and their dependencies. */
+	/** Adds Maven artifacts and their dependencies. Maven takes only one version of each artifact for all of them together. */
 	void addArtifacts(List<Dependency> dependencies, int depth, Set<String> scopes, PlainJar plain) {
 		record Step(Dependency dependency, int depth, Set<String> excluded) {
 		}

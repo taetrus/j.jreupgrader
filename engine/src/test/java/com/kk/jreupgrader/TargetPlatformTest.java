@@ -90,14 +90,22 @@ class TargetPlatformTest extends TargetFixture {
 				"dependencies of org.y:start:1.0.0 are not known");
 	}
 
-	/** Maven uses the version that is nearest to the target file. */
+	/** Maven uses the version that is nearest to the artifact in the target file. */
 	@Test
 	void theNearestVersionOfADependencyIsUsed() throws IOException {
-		application(mavenLocation("infinite", dependency("org.y", "start", "1", ""), EQUINOX));
-		TestJars.bundle(mavenArtifact("org.y", "start", "1", "<dependencies>"
-				+ dependency("org.eclipse.platform", "org.eclipse.osgi", "3.8.0", "") + "</dependencies>"), "org.y.start", "1.0.0");
+		String start = dependency("org.y", "start", "1", "");
+		TestJars.bundle(mavenArtifact("org.y", "start", "1", "<dependencies>" + dependency("org.y", "middle", "1", "")
+				+ dependency("org.eclipse.platform", "org.eclipse.osgi", "3.12.0", "") + "</dependencies>"), "org.y.start", "1.0.0");
+		TestJars.bundle(mavenArtifact("org.y", "middle", "1", "<dependencies>"
+				+ dependency("org.eclipse.platform", "org.eclipse.osgi", "3.8.0", "") + "</dependencies>"), "org.y.middle", "1.0.0");
+		application(mavenLocation("infinite", start));
 		checkApplication();
-		assertEquinox("3.23.0");
+		assertEquinox("3.12.0");
+
+		// Tycho 4.0.13 resolves each artifact of a location alone, so both versions are in the target platform.
+		application(mavenLocation("infinite", start, EQUINOX));
+		checkApplication();
+		assertEquinox("3.12.0", "3.23.0");
 	}
 
 	/** Without a manifest, Eclipse and Tycho make a bundle from the jar that exports all of its packages. */

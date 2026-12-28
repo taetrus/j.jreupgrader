@@ -261,6 +261,20 @@ class RequiredBundlesTest extends ClassesFixture {
 		return TargetFixture.mavenLocation("none", TargetFixture.dependency("com.y", artifactId, "1.0.0", ""));
 	}
 
+	/** The problem of the first real application: a plug-in needs a version that is not the first one in the location. */
+	@Test
+	void aMavenLocationCanHaveSeveralVersionsOfAnArtifact() throws IOException {
+		Path folder = tmp.resolve("home/.m2/repository/com/y/lib");
+		for (String version : List.of("1.0.0", "2.0.0", "3.0.0")) {
+			TestJars.bundle(folder.resolve(version + "/lib-" + version + ".jar"), "org.lib", version);
+		}
+		target("org.listed", "Require-Bundle: org.lib;bundle-version=\"[2.0.0,3.0.0)\"");
+		targetPlatform(FOLDER + TargetFixture.mavenLocation("none", TargetFixture.dependency("com.y", "lib", "1.0.0", ""),
+				TargetFixture.dependency("com.y", "lib", "2.0.0", ""), TargetFixture.dependency("com.y", "lib", "3.0.0", "")));
+		product("", entries("plugin", "org.listed"));
+		assertNotInUse("org.lib", "org.lib");
+	}
+
 	/** The metadata of p2 has the content of a feature, also if the feature itself is not on this computer. */
 	@Test
 	void aFeatureCanComeFromAP2SiteOrFromMaven() throws IOException {

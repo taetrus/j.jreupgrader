@@ -320,6 +320,7 @@ Equinox, with small test bundles on Java 21:
 - **JavaScript engine:** Java 8 has one and Java 21 has none.
 - **Selected bundles of a target file:** Tycho 4.0.13 and 5.0.4 ignore the list `includeBundles`. They print a warning and use all bundles of the locations. Eclipse uses only the selected ones.
 - **Files of p2:** Eclipse and Tycho keep the metadata of p2 sites on the computer. From these files, the readiness check chose the same versions as Eclipse for one real target file. Ticket 03 has the numbers.
+- **Several versions of a Maven artifact:** Tycho 4.0.13 resolves each artifact in a Maven location alone. A location with `commons-lang3` 3.7, 3.8.1 and 3.12.0 gave all three versions. A location with `commons-text` 1.3 and `commons-lang3` 3.12.0 also gave version 3.7, which `commons-text` needs. The source code of m2e 2.1.300 has the same rule.
 - **Dependencies in a POM:** Tycho 2.7.5 ignores them in the target platform, unless `pomDependencies` says something else. Tycho 4.0.4, 4.0.13, 5.0.3 and 5.0.4 use them. This is from their classes. Tycho 3 is not tested.
 - **Target file of a parent POM:** the POM of the application can replace it. Offline builds with Tycho 4.0.13 and 5.0.4 then used only the target file of the application.
 - **Workspace and Maven can disagree:** in `p.osgi.ds`, Maven builds 17 bundles and the Eclipse workspace has 7 of them. The application has 5 product files.
@@ -348,7 +349,8 @@ Ticket 09 has the result of the readiness check on Windows 10. Some results did 
 
 - **Target platform:** it is mainly folders of jars, and the developer is replacing them with Maven locations. It never uses p2. This change must be complete before the upgrade starts.
 - **Equinox 3.10.102 for this change:** it is not on Maven Central under `org.eclipse.platform`, `org.eclipse.tycho` or `org.eclipse.birt.runtime`. If the Maven repository of the network does not have it, the developer must upload the current jar.
-- **Not known:** how many target bundles with a missing API are in use, and how many still have a problem with the extension bundle. The next check shows this.
+- **Second check on 2026-12-28:** it could not calculate which target bundles are in use, because of an error in the check. The error is corrected. All 547 target bundles counted as in use. Of these, 117 miss an API. The extension bundle is sufficient for 81 and not sufficient for 36. These are thus the highest possible numbers, except for bundles that the check did not read. The product contains 423 target bundles. Issue 16 has the result.
+- **Not known:** how many target bundles with a missing API are in use, and how many still have a problem with the extension bundle. A third check with the corrected tool shows this.
 
 ### Not tested
 
