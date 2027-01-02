@@ -16,7 +16,7 @@ Use neutral names for employers, real applications, hosts and people, in files a
 
 ## Workflow
 
-This repo is a trial of mattpocock-skills. Superpowers is off here.
+This repo uses mattpocock-skills. Superpowers is off here.
 
 - For a new feature, use `/grill-with-docs` in place of plan mode.
 - After the commit of a ticket, ask me to push `master`. Only the build on GitHub tests Windows, and a late push hides which ticket broke it.
